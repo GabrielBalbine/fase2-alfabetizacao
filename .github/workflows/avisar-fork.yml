@@ -1,0 +1,23 @@
+# A cada push no main, avisa o fork ligado à Vercel. Ele sincroniza na hora e a versão pública é publicada.
+# O segredo TOKEN_FORK_VERCEL é um token do dono do fork que só pode escrever no fork (veja docs/GUIA_DO_PAINEL.md).
+name: Avisa o fork da Vercel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.TOKEN_FORK_VERCEL }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::Segredo TOKEN_FORK_VERCEL não configurado: o fork só sincroniza pelo agendamento."
+            exit 0
+          fi
+          gh api -X POST repos/GabrielBalbine/fase2-alfabetizacao/dispatches -f event_type=main-atualizado
