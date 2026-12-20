@@ -11,3 +11,5 @@ __pycache__/
 
 .vercel
 .env.local
+!site/dados/**/*.json
+!site/dados/*.json

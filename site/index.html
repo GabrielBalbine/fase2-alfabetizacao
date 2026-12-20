@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alfabetização no Brasil · pipeline de dados</title>
+  <meta name="description" content="Indicador Criança Alfabetizada: pipeline de dados com camadas Bronze, Silver e Gold no BigQuery, streaming simulado e monitoramento. Tech Challenge, Fase 2.">
+  <link rel="icon" href="logo-icone.svg" type="image/svg+xml">
+  <script>
+    // Aplica o tema antes de pintar a página, para não piscar claro no modo escuro
+    (() => {
+      const escolha = localStorage.getItem("tema") || "sistema";
+      const escuro = escolha === "escuro" || (escolha === "sistema" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.tema = escuro ? "escuro" : "claro";
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0,0&display=block">
+  <link rel="stylesheet" href="estilo.css">
+  <!-- Versões fixas com hash de integridade: o navegador recusa o arquivo se a CDN entregar outro conteúdo -->
+  <script src="https://cdn.jsdelivr.net/npm/vega@6.4.3/build/vega.min.js" integrity="sha384-/yjQPSJPwDPzA24VSWHl5qESFghuFj7+I9o74WrfdltHFzDtjE5KfFcr4jQqVE2T" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-lite@6.5.0/build/vega-lite.min.js" integrity="sha384-pV2l7nzmyxZh02knvUH7N8zvtyCYsYiGt+SsE/emG/dFiBI6G0YJZFZ2FzEX72P3" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-embed@8.0.0/build/vega-embed.min.js" integrity="sha384-I3abRkBEppDY3IL6xeHfKZVfo/w+4BCvJ7V/N3QWSlDG7P8OxSx8rTON4ros0wF0" crossorigin="anonymous" defer></script>
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <a class="pular" href="#conteudo">Pular para o conteúdo</a>
+  <header class="topo">
+    <a class="marca" href="#/" aria-label="Alfabetização no Brasil, página inicial">
+      <img src="logo.svg" alt="" width="200" height="40">
+    </a>
+    <nav aria-label="Páginas">
+      <a href="#/" data-pagina="inicio"><span class="icone" aria-hidden="true">home</span>Visão geral</a>
+      <a href="#/indicadores" data-pagina="indicadores"><span class="icone" aria-hidden="true">insights</span>Indicadores</a>
+      <a href="#/streaming" data-pagina="streaming"><span class="icone" aria-hidden="true">bolt</span>Streaming</a>
+      <a href="#/saude" data-pagina="saude"><span class="icone" aria-hidden="true">monitor_heart</span>Saúde do pipeline</a>
+    </nav>
+    <button class="tema" type="button" id="tema" aria-label="Trocar tema">
+      <span class="icone" aria-hidden="true">contrast</span><span class="tema-nome">Sistema</span>
+    </button>
+  </header>
+  <main id="conteudo" tabindex="-1">
+    <p class="carregando">Carregando…</p>
+  </main>
+  <footer class="rodape">
+    <p><strong>Tech Challenge, Fase 2</strong> · Gabriel Balbine de Andrades · Gerferson André Silva Costa · Giulliano Alves Souza Machado</p>
+    <p><span id="retrato"></span> · <a href="https://github.com/gerferson-andre/fase2-alfabetizacao">código no GitHub</a></p>
+  </footer>
+</body>
+</html>
