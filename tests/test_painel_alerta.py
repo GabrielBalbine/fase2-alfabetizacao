@@ -41,7 +41,10 @@ def retrato(nuvem, tmp_path, monkeypatch):
 def test_painel_offline_nas_tres_paginas(retrato, origem):
     app = AppTest.from_file(APP, default_timeout=60).run()
     app.sidebar.toggle[0].set_value(True).run()
-    assert not app.exception and app.metric[0].value == "80"
+    capa = {m.label: m.value for m in app.metric}
+    assert not app.exception and capa["Eventos no streaming"] == "80"
+    app.sidebar.radio[0].set_value("Streaming ao vivo").run()
+    assert not app.exception and app.metric[0].value == "80" and app.button
     app.sidebar.radio[0].set_value("Saúde do pipeline").run()
     assert not app.exception and app.success
     app.sidebar.radio[0].set_value("Indicadores (Gold)").run()
@@ -65,8 +68,9 @@ def test_painel_mostra_a_falha(retrato):
 def test_versao_publica_nao_tem_como_gravar(retrato, monkeypatch):
     monkeypatch.setenv("PAINEL_SOMENTE_RETRATO", "1")
     app = AppTest.from_file(APP, default_timeout=60).run()
-    assert not app.exception and not app.sidebar.toggle and app.metric[0].value == "80"
-    assert app.button and all(b.disabled for b in app.button)
+    assert not app.exception and not app.sidebar.toggle
+    app.sidebar.radio[0].set_value("Streaming ao vivo").run()
+    assert not app.exception and app.metric[0].value == "80" and not app.button
     from painel.app import rodar  # importar o app o executa: só depois de travar
     with pytest.raises(RuntimeError, match="nenhum script"):
         rodar("produtor.py", ["--dry-run"])

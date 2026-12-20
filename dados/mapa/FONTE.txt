@@ -1,0 +1,2 @@
+# Malha das UFs do IBGE (API de malhas v3, qualidade mínima), com a sigla da UF acrescentada
+# https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR?formato=application/json&qualidade=minima&intrarregiao=UF
