@@ -329,19 +329,19 @@ O resultado do ano-alvo e a distância até a meta nesse ano **não** estão na 
 
 ## Painel local
 
-`scripts/painel.sh` ou `streamlit run src/painel/app.py` (Windows). Quatro páginas:
+`scripts/painel.sh` ou `streamlit run src/painel/app.py` (Windows). Quatro páginas, no menu do topo. O painel tem tema claro e escuro: segue o do sistema, e o menu ⋮ troca na hora. As cores dos gráficos foram escolhidas para funcionar nos dois:
 1. **Visão geral:** o resultado do Brasil contra a meta, quantas UFs e municípios atingiram a meta, um mapa das UFs com a taxa de alfabetização e o diagrama do pipeline.
 2. **Indicadores (Gold):** ranking e mapa por UF, meta vs resultado ordenado pela distância até a meta e colorido pela situação, com "sem meta" em destaque, evolução temporal e o seletor de `origem`.
 3. **Streaming ao vivo:** gera eventos, consome um micro-lote e mostra contagens, latência por lote, últimos eventos no Gold e quarentena, atualizando a cada 10 segundos.
 4. **Saúde do pipeline:** última execução de cada etapa e histórico, com o erro quando houver.
 
-O mapa usa a malha das UFs do IBGE (API de malhas, qualidade mínima, 32 KB), salva em `dados/mapa/` com a sigla de cada UF acrescentada; a fonte está em `dados/mapa/FONTE.txt`. Prints: `evidencias/painel/0-capa.png`, `5-mapa.png` e `6-meta-vs-resultado.png`.
+O mapa usa a malha das UFs do IBGE (API de malhas, qualidade mínima, 32 KB), salva em `dados/mapa/` com a sigla de cada UF acrescentada; a fonte está em `dados/mapa/FONTE.txt`. Prints: `evidencias/painel/0-capa.png`, `7-capa-escuro.png`, `5-mapa.png` e `6-meta-vs-resultado.png`.
 
 O painel só lê, exceto pelos dois botões do streaming. Cada um mostra primeiro o dry-run e só grava depois da confirmação. As consultas leem tabelas pequenas, têm cache e trava de 200 MiB, e os bytes processados aparecem na tela.
 
 **Modo demonstração, sem internet:** com acesso ao BigQuery, rode `python src/painel/exportar_retrato.py`, que salva um CSV por consulta em `dados/retrato/`. Depois, `scripts/painel.sh --demonstracao` (ou `streamlit run src/painel/app.py -- --demonstracao`) funciona sem rede e sem credencial. O retrato de 20/12/2026 está no repositório (3,1 MB), e os prints do painel com esses dados estão em `evidencias/painel/`.
 
-**Versão pública:** https://fase2-alfabetizacao.vercel.app. É o mesmo painel, sempre no modo demonstração, sem credencial e sem botão que grave (a trava vale no servidor). Roda na Vercel pelo `index.py`, como app ASGI do Streamlit, e é publicado a cada push no `main` do fork ligado à Vercel. Para atualizar os números, exporte um retrato novo e faça o commit de `dados/retrato/`. O guia de uso para o grupo está em [docs/GUIA_DO_PAINEL.md](docs/GUIA_DO_PAINEL.md).
+**Versão pública:** https://fase2-alfabetizacao.vercel.app. É um site estático (HTML, CSS e JavaScript, com gráficos em Vega-Lite) na pasta `site/`, com as mesmas quatro páginas do painel e os números do retrato. Não usa o Streamlit porque a Vercel corta conexões longas, e o Streamlit depende de uma conexão aberta com o servidor: depois de alguns minutos aparecia "Connection error". Os dados do site saem de `python src/painel/exportar_site.py`, que lê o retrato, usa as mesmas funções do painel (`painel/dados.py`) e grava JSON em `site/dados/` (cerca de 4 MiB, só agregados). Não há servidor nem credencial, então não há como gravar nada. O site é publicado a cada push no `main` do fork ligado à Vercel. Para atualizar os números, exporte um retrato novo, rode `exportar_site.py` e faça o commit de `dados/retrato/` e `site/dados/`. Para abrir localmente: `python -m http.server -d site` e http://localhost:8000. O guia de uso para o grupo está em [docs/GUIA_DO_PAINEL.md](docs/GUIA_DO_PAINEL.md).
 
 ## Monitoramento
 
