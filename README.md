@@ -8,9 +8,8 @@ Pipeline de dados (batch + streaming) em nuvem, na Arquitetura Medalhão (Bronze
 - Gabriel Balbine de Andrades 
 - Gerferson André Silva Costa 
 - Giulliano Alves Souza Machado 
-- Matheus da Silva Lima
 
-> **Status em 22/11/2026:** ingestão batch e camada Bronze implementadas e executadas no BigQuery. As demais etapas estão listadas como pendentes no [checklist](#checklist-de-pendências). Este README só descreve como implementado o que existe no repositório.
+> **Status em 20/12/2026:** ingestão batch, camada Bronze, camada Silver e qualidade de dados implementadas e executadas no BigQuery. As demais etapas estão listadas como pendentes no [checklist](#checklist-de-pendências). Este README só descreve como implementado o que existe no repositório.
 
 ## Sumário
 1. [Contexto do desafio](#contexto-do-desafio)
@@ -18,9 +17,11 @@ Pipeline de dados (batch + streaming) em nuvem, na Arquitetura Medalhão (Bronze
 3. [Arquitetura prevista](#arquitetura-prevista)
 4. [O que já foi feito](#o-que-já-foi-feito)
 5. [Ingestão batch e camada Bronze](#ingestão-batch-e-camada-bronze)
-6. [Como executar](#como-executar)
-7. [Checklist de pendências](#checklist-de-pendências)
-8. [Limitações conhecidas](#limitações-conhecidas)
+6. [Camada Silver](#camada-silver)
+7. [Qualidade de dados](#qualidade-de-dados)
+8. [Como executar](#como-executar)
+9. [Checklist de pendências](#checklist-de-pendências)
+10. [Limitações conhecidas](#limitações-conhecidas)
 
 ## Contexto do desafio
 
@@ -64,7 +65,7 @@ Evidência: `evidencias/tamanho-tabelas-fonte.png` e `evidencias/explorando-tabe
 
 Fluxo geral: fontes (BigQuery da Base dos Dados e eventos simulados) -> Bronze (bruto) -> Silver (limpo e integrado, com validações de qualidade) -> Gold (indicadores, meta vs resultado, evolução temporal e dataset para a Fase 3), com monitoramento e controle de custos atravessando as etapas.
 
-**Implementado até agora:** fonte (batch) -> Bronze, no BigQuery. As demais etapas ainda não existem no repositório.
+**Implementado até agora:** fonte (batch) -> Bronze -> Silver (staging -> regras de qualidade -> publicação), no BigQuery. As demais etapas ainda não existem no repositório.
 
 **Diagrama da arquitetura:** pendente. Será incluído quando refletir o que foi implementado.
 
@@ -77,6 +78,10 @@ Fluxo geral: fontes (BigQuery da Base dos Dados e eventos simulados) -> Bronze (
 - **Métricas de execução** gravadas e acumuladas na tabela `bronze.metricas_execucao`.
 - **Evidências** de execução (job_id, contagens e prints) na pasta `evidencias/`.
 - Justificativa do acesso à fonte (custo e atualização), descrita abaixo.
+- **Exploração da fonte** (esquema, dicionário, nulos, faixas, chaves e JOINs) para desenhar a Silver e as regras: `evidencias/exploracao-fonte.md`.
+- **Silver** com as 6 entidades tratadas, códigos traduzidos pelo dicionário, chaves normalizadas e metas em formato longo, publicada só depois da validação.
+- **Qualidade de dados** com 60 regras (bloqueantes, informativas e medidas), taxa de correspondência dos JOINs, resultado persistido e uma execução com falha demonstrada.
+- **Anomalias da fonte investigadas e documentadas** (a tabela `uf` perdeu 2023 e 2024 na fonte; a linha de base das metas de 2023 diverge do indicador em 186 municípios): `evidencias/anomalias-fonte.md`.
 
 ## Ingestão batch e camada Bronze
 
@@ -116,14 +121,96 @@ Observação: `duracao_s` inclui as consultas de contagem e a gravação da pró
 
 O formato final da tabela será alinhado com o restante do pipeline. **Não implementado nesta etapa:** alerta de falha (e-mail, webhook ou política de nuvem).
 
+## Camada Silver
+
+### Escopo
+Código em `src/silver/silver.py`, com a configuração comum em `src/comum/config.py`. A Silver lê a Bronze e grava o dataset `silver` no BigQuery, na mesma localização (US). São 6 tabelas, uma por entidade:
+
+| Tabela | Origem na Bronze | Chave | Linhas (20/12/2026) |
+|---|---|---|---|
+| `alunos` | alunos | ano, id_aluno | 3.867.999 |
+| `indicador_municipio` | municipio | ano, id_municipio, serie, rede | 23.995 |
+| `indicador_uf` | uf | ano, sigla_uf, serie, rede | 145 |
+| `meta_municipio` | meta_alfabetizacao_municipio | ano_referencia, id_municipio, rede, ano_meta | 74.928 |
+| `meta_uf` | meta_alfabetizacao_uf | ano_referencia, sigla_uf, rede, ano_meta | 567 |
+| `meta_brasil` | meta_alfabetizacao_brasil | ano_referencia, rede, ano_meta | 21 |
+
+O desenho partiu da exploração da fonte (`src/exploracao/explorar_fonte.py`, resultado em `evidencias/exploracao-fonte.md`).
+
+### Tratamentos
+- **Versão mais recente de cada registro.** Para cada chave, a Silver usa a linha da ingestão mais recente em que ela aparece, considerando só ingestões que a Bronze registrou com `SUCESSO` em `metricas_execucao`. Não basta pegar a última ingestão inteira: entre 22/11 e 20/12/2026 a fonte apagou 2023 e 2024 da tabela `uf` (ver `evidencias/anomalias-fonte.md`). Registros que sumiram da fonte continuam na Silver, com `_presente_na_ultima_ingestao = FALSE`.
+- **Tradução pelo dicionário.** As colunas `serie`, `rede`, `presenca`, `preenchimento_caderno` e `alfabetizado` ganham uma coluna `<coluna>_descricao`. Um código sem correspondência vira `desconhecido`, contado por uma regra de qualidade. Um código nulo continua nulo.
+- **Chaves normalizadas e integração das 6 entidades.**
+  - A `sigla_uf` é derivada dos 2 primeiros dígitos do código IBGE do município. Com ela, alunos, indicadores e metas se cruzam por ano, território, rede e série. A exploração confirmou que 100% dos municípios existem no diretório oficial de municípios.
+  - A rede das metas vem como texto (`Municipal`, `Pública`) e foi convertida para o código usado nos indicadores (`3` e `5`). A correspondência foi medida nos dados, não suposta: a taxa de referência da meta é igual à do indicador em 5.352 de 5.352 municípios e em 25 de 25 UFs (2024). Evidência: `evidencias/silver-correspondencia-rede.md`. O texto original fica em `rede_fonte`.
+  - As metas estão em formato longo: uma linha por `ano_meta` (2024 a 2030), com o ano da trajetória em `ano_referencia` e a linha de base em `taxa_alfabetizacao_referencia`. Para comparar meta e resultado, o Gold cruza `ano_meta` com o `ano` do indicador, no mesmo território e na mesma rede. A série é sempre o 2º ano, o único valor da fonte.
+- **Nulos preservados.** Nenhum nulo é preenchido com zero. As proporções por nível de 2023 vêm nulas da própria fonte.
+- **Nomes e tipos.** A fonte já vem em snake_case e tipada (conferido na exploração), e a Silver mantém os nomes e tipos.
+- **Linhagem.** Toda tabela tem `origem_dado` (`oficial`, para a união com os eventos do streaming), `_bronze_ingestion_id`, `_bronze_ingestion_ts`, `_presente_na_ultima_ingestao`, `_silver_run_id` e `_silver_ts`.
+- **Custo.** A tabela `alunos` é particionada por ano e agrupada por `sigla_uf` e `id_municipio`. A construção das 6 tabelas processou 451.134.253 bytes (cerca de 430 MiB), e a publicação é uma cópia de tabela, que não cobra bytes.
+
+### Fluxo de publicação
+1. Cada tabela é construída em staging (`silver.stg_<tabela>`).
+2. As regras de qualidade rodam sobre o staging.
+3. Se nenhuma regra bloqueante falhar, o staging é copiado para a tabela publicada (`silver.<tabela>`). Se alguma falhar, nada é publicado, as tabelas publicadas continuam como estavam e o processo termina com erro.
+
+O Gold deve ler só as tabelas publicadas, nunca as `stg_*`. Cada etapa grava uma linha em `bronze.metricas_execucao`, no mesmo formato da Bronze (etapas `silver_staging`, `qualidade` e `silver`).
+
+## Qualidade de dados
+
+### Regras
+Catálogo em `src/qualidade/regras.py`. A execução fica em `src/qualidade/validar.py`, chamada pela Silver antes de publicar. São 60 regras em três tipos:
+- **Bloqueante (36):** integridade da carga. Se falhar, a Silver não é publicada.
+- **Informativa (17):** conteúdo que pode variar sem invalidar a carga. Se falhar, vira alerta e a execução segue.
+- **Medida (7):** estados válidos que vale acompanhar, sem limiar.
+
+| Grupo | Regras | Tipo |
+|---|---|---|
+| Contagem: linhas da Silver = registros distintos da Bronze | 6 | Bloqueante |
+| Chave única e chave sem nulos | 12 | Bloqueante |
+| Taxas, metas e proporções entre 0 e 100 | 5 | Bloqueante |
+| `id_municipio` com 7 dígitos e UF derivada | 6 | Bloqueante |
+| Rede das metas com código correspondente | 3 | Bloqueante |
+| Dicionário sem código com dois significados | 1 | Bloqueante |
+| Taxa de correspondência dos JOINs | 3 + 1 | Bloqueante + informativa |
+| Códigos fora do dicionário (`desconhecido`) | 6 | Informativa |
+| Conteúdo: soma das proporções, nulos fora de 2023, linha de base das metas, proficiência x preenchimento, peso amostral, alunos sem município, caderno | 10 | Informativa |
+| Registros removidos da fonte e municípios sem meta | 7 | Medida |
+
+O resultado de cada regra fica em `silver.resultados_qualidade`, por acréscimo, com `run_id`, regra, tipo, valor, limiar, status e `job_id`.
+
+### Taxa de correspondência dos JOINs
+
+| JOIN | Chave | Resultado | Limiar | Justificativa |
+|---|---|---|---|---|
+| alunos -> indicador_municipio | ano, id_municipio, serie, rede | 99,81% | >= 99,5% (bloqueante) | A diferença são municípios com alunos avaliados e sem indicador publicado. Na fonte de 20/12/2026, 99,84%. |
+| meta_municipio -> indicador_municipio | id_municipio, rede | 100,00% | >= 99,5% (bloqueante) | A meta é calculada a partir do indicador, então todo município com meta deve ter indicador. |
+| meta_uf -> meta_brasil | ano_referencia, rede | 100,00% | 100% (bloqueante) | São 3 trajetórias, e todas precisam existir nas duas tabelas. |
+| meta_uf -> indicador_uf | sigla_uf, rede | 92,59% | 100% (informativa) | DF e RR não têm indicador da rede 5 em 2023 e 2024. No Gold, isso vira "sem resultado". |
+
+### Execução de 20/12/2026
+Execução `7583c239`: 60 regras, nenhuma falha bloqueante e 3 alertas:
+- correspondência meta_uf -> indicador_uf de 92,59%;
+- 186 municípios com a linha de base da meta de 2023 diferente do indicador;
+- 18 alunos com caderno fora do padrão.
+
+Medidas: 148 municípios com indicador da rede municipal e sem meta, e nenhum registro removido da fonte (a Bronze atual só tem a ingestão de 22/11). Os alertas estão explicados em `evidencias/anomalias-fonte.md`. Log completo: `evidencias/silver-execucao.txt`.
+
+### Demonstração de uma execução falhando
+`python src/silver/silver.py --simular-falha` injeta a cópia de uma linha no staging do indicador municipal. Na execução `02e82dd1`, as regras bloqueantes `contagem_indicador_municipio` e `chave_unica_indicador_municipio` falharam, a publicação foi interrompida e o processo terminou com erro. As tabelas publicadas continuaram com a execução `7583c239`, conferido pelo `_silver_run_id`. A etapa `qualidade` foi registrada com status `FALHA` em `metricas_execucao`, com o nome das regras. Log: `evidencias/qualidade-execucao-com-falha.txt`.
+
 ## Como executar
 
 1. Clonar o repositório e criar um ambiente virtual: `python -m venv .venv`.
 2. Instalar as dependências: `pip install -r requirements.txt`.
-3. Copiar `.env.example` para `.env` e preencher `GCP_PROJECT_ID`, `BQ_LOCATION` e `BRONZE_DATASET`.
+3. Copiar `.env.example` para `.env` e preencher `GCP_PROJECT_ID`, `BQ_LOCATION`, `BRONZE_DATASET` e `SILVER_DATASET`.
 4. Autenticar: `gcloud auth application-default login`.
 5. Criar o dataset `bronze` no BigQuery, na mesma localização da fonte (US).
 6. Rodar: `python src/ingestao/ingestao_bronze.py` (todas as tabelas) ou, por exemplo, `python src/ingestao/ingestao_bronze.py uf dicionario` (só algumas).
+7. (Opcional) Explorar a fonte: `python src/exploracao/explorar_fonte.py --dry-run` estima os bytes sem executar; sem o `--dry-run`, executa e gera `evidencias/exploracao-fonte.md`.
+8. Rodar a Silver: `python src/silver/silver.py`. O script cria o dataset `silver` se ele não existir, constrói o staging, valida e publica.
+9. Validar sem reconstruir: `python src/qualidade/validar.py` (staging) ou `python src/qualidade/validar.py --final` (tabelas publicadas).
+10. Demonstrar a falha: `python src/silver/silver.py --simular-falha`.
 
 Passo a passo ainda não testado em um clone limpo (ver checklist).
 
@@ -146,19 +233,19 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [x] Evidências de execução na nuvem (job_id e contagens de linhas)
 
 ### Silver
-- [ ] Limpeza, padronização de nomes e tipos
-- [ ] Uso do dicionário para traduzir códigos (sem inventar correspondências)
-- [ ] Normalização das chaves e integração das 6 entidades
-- [ ] Usar a ingestão mais recente de cada tabela da Bronze
-- [ ] Preservar nulos (não preencher com zero) e usar categoria explícita "desconhecido" para códigos novos, com check de contagem zero
+- [x] Limpeza, padronização de nomes e tipos
+- [x] Uso do dicionário para traduzir códigos (sem inventar correspondências)
+- [x] Normalização das chaves e integração das 6 entidades
+- [x] Usar a versão mais recente de cada registro da Bronze (a última ingestão inteira perderia o que a fonte apagou)
+- [x] Preservar nulos (não preencher com zero) e usar categoria explícita "desconhecido" para códigos novos, com check de contagem zero
 
 ### Qualidade de dados
-- [ ] Regras de duplicidade, ausentes, chaves de relacionamento e consistência entre tabelas
-- [ ] Classificação das regras em bloqueantes e informativas
-- [ ] Taxa de correspondência dos JOINs, com limiar definido e justificado
-- [ ] Interromper a execução quando uma regra bloqueante falhar, antes de publicar a camada seguinte
-- [ ] Resultado das validações persistido
-- [ ] Demonstração de uma execução falhando
+- [x] Regras de duplicidade, ausentes, chaves de relacionamento e consistência entre tabelas
+- [x] Classificação das regras em bloqueantes e informativas
+- [x] Taxa de correspondência dos JOINs, com limiar definido e justificado
+- [x] Interromper a execução quando uma regra bloqueante falhar, antes de publicar a camada seguinte
+- [x] Resultado das validações persistido
+- [x] Demonstração de uma execução falhando
 
 ### Streaming
 - [ ] Mecanismo de mensageria ou recepção de eventos (pode ser simulado)
@@ -196,7 +283,7 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [ ] Orquestração com dependência, retentativa e agendamento (diferencial)
 - [ ] Infraestrutura como código (diferencial)
 - [ ] Testes automatizados das funções de transformação (diferencial)
-- [ ] Investigação documentada de uma anomalia nos dados (diferencial)
+- [x] Investigação documentada de uma anomalia nos dados (diferencial): `evidencias/anomalias-fonte.md`
 
 ### Documentação e entrega
 - [ ] Seção de tecnologias e decisões arquiteturais (batch vs streaming, data lake vs warehouse, custo vs performance)
@@ -212,4 +299,9 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - As colunas de rastreabilidade aumentam o tamanho da Bronze: a tabela `alunos` ocupa cerca de 621 MiB, contra 256 MiB na fonte.
 - A Bronze só confere a contagem de linhas entre fonte e destino. As validações de qualidade ficam na camada Silver.
 - A fonte tem valores nulos (por exemplo, colunas de proporção na tabela `uf`), que a Bronze preserva de propósito.
+- A Bronze atual é de 22/11/2026 e não tem os dados de 2025, publicados depois na fonte. Para a Silver incluir 2025, a ingestão precisa rodar de novo.
+- No sandbox, a Bronze expira em 21/01/2027 e a Silver em 18/02/2027.
+- A Silver é reconstruída inteira a cada execução, sem processamento incremental. No volume atual a construção processa cerca de 430 MiB.
+- Os limiares dos JOINs foram definidos com os dados de 20/12/2026 e devem ser revistos se a fonte mudar.
+- A validação cruzada do microdado contra o indicador oficial (diferencial) ainda não foi feita.
 - Esta lista será ampliada conforme as demais etapas forem implementadas.
