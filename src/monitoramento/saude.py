@@ -17,17 +17,20 @@ o intervalo do agendamento. Faz uma única consulta (à tabela de métricas) e l
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # permite importar src/comum
 
+from google.api_core.exceptions import NotFound  # noqa: E402
 from comum.alerta import enviar_alerta  # noqa: E402
 from comum.config import DATASET_BRONZE, DATASET_SILVER, PROJETO, TABELA_METRICAS, TABELAS, bronze, client  # noqa: E402
+from comum.config_streaming_gold import DATASET_GOLD, DATASET_STREAMING  # noqa: E402
+from comum.execucoes import execucoes, ultima  # noqa: E402
 
 FONTE = "basedosdados.br_inep_avaliacao_alfabetizacao"
 TABELAS_FONTE = sorted({t["bronze"] for t in TABELAS.values()} | {"dicionario"})
 ETAPAS = ["bronze", "silver_staging", "qualidade", "silver"]
+ETAPAS_OPCIONAIS = ["gold", "streaming"]  # falha é problema; nunca ter rodado, não
 LIMITE_EXPIRACAO_DIAS = 15
 BRT = ZoneInfo("America/Sao_Paulo")
 
@@ -47,29 +50,6 @@ def ler_metricas() -> list:
     return list(client.query(q).result())
 
 
-def execucoes(metricas: list) -> list:
-    """Uma linha por execução e etapa, em ordem de término: duração de relógio e status
-    (FALHA se alguma tabela da etapa falhou)."""
-    grupos = {}
-    for m in metricas:
-        grupos.setdefault((m.run_id, m.etapa), []).append(m)
-    linhas = []
-    for (run_id, etapa), ms in grupos.items():
-        inicio, fim = min(m.inicio for m in ms), max(m.fim for m in ms)
-        erros = sorted({m.erro for m in ms if m.erro})
-        linhas.append(SimpleNamespace(
-            run_id=run_id, etapa=etapa, inicio=inicio, fim=fim,
-            duracao_s=(fim - inicio).total_seconds(),
-            status="SUCESSO" if all(m.status == "SUCESSO" for m in ms) else "FALHA",
-            erro=" | ".join(erros) or None))
-    return sorted(linhas, key=lambda r: r.fim)
-
-
-def ultima(linhas: list, etapa: str, so_sucesso: bool = False):
-    candidatas = [r for r in linhas if r.etapa == etapa and (r.status == "SUCESSO" or not so_sucesso)]
-    return candidatas[-1] if candidatas else None
-
-
 def ultima_ingestao_por_tabela(metricas: list) -> dict:
     fins = {}
     for m in metricas:
@@ -86,11 +66,12 @@ def main() -> int:
     print(f"Saúde do pipeline em {hora(agora)} (horário de Brasília)\n")
 
     print("Última execução de cada etapa")
-    for etapa in ETAPAS:
+    for etapa in ETAPAS + ETAPAS_OPCIONAIS:
         r = ultima(linhas, etapa)
         if r is None:
             print(f"  {etapa:<15} sem execução registrada")
-            problemas.append(f"etapa {etapa} sem execução registrada")
+            if etapa in ETAPAS:
+                problemas.append(f"etapa {etapa} sem execução registrada")
             continue
         print(f"  {etapa:<15} {r.run_id[:8]}  {hora(r.fim)}  {r.status:<7}  {r.duracao_s:,.0f} s")
         if r.status != "SUCESSO":
@@ -127,8 +108,12 @@ def main() -> int:
                          f"publicação da Silver ({hora(ok['silver'].fim)})")
 
     print(f"\nExpiração das tabelas (alerta com menos de {LIMITE_EXPIRACAO_DIAS} dias)")
-    for ds in [DATASET_BRONZE, DATASET_SILVER]:
-        tabelas = [client.get_table(t) for t in client.list_tables(f"{PROJETO}.{ds}")]
+    for ds in [DATASET_BRONZE, DATASET_SILVER, DATASET_GOLD, DATASET_STREAMING]:
+        try:
+            tabelas = [client.get_table(t) for t in client.list_tables(f"{PROJETO}.{ds}")]
+        except NotFound:  # streaming e gold só existem depois da primeira execução
+            print(f"  {ds:<7} dataset ainda não criado")
+            continue
         com_prazo = [t for t in tabelas if t.expires]
         if not com_prazo:
             print(f"  {ds:<7} sem data de expiração")
