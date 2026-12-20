@@ -86,6 +86,19 @@ def test_versao_publica_nao_tem_como_gravar(retrato, monkeypatch):
         rodar("produtor.py", ["--dry-run"])
 
 
+def test_site_estatico_le_o_retrato(retrato, tmp_path, monkeypatch):
+    from painel import exportar_site
+    monkeypatch.setattr(exportar_site, "SITE", tmp_path / "site")
+    exportar_site.exportar()
+    site = tmp_path / "site"
+    ler = lambda nome: json.loads((site / nome).read_text(encoding="utf-8"))  # noqa: E731
+    assert ler("resumo.json")["capa"]["streaming"]["recebidos"] == 80
+    uf = ler("uf.json")
+    assert "municipio" not in {linha[uf["indicadores"]["colunas"].index("nivel")] for linha in uf["indicadores"]["linhas"]}
+    assert list((site / "municipios").glob("*.json")) and (site / "uf.topojson").exists()
+    assert ler("streaming.json")["motivos"] and ler("saude.json")["ultimas"]
+    assert not any("projeto-teste" in f.read_text(encoding="utf-8") for f in site.rglob("*.json"))
+
 def test_saude_acusa_falha_do_gold_e_nao_exige_streaming(nuvem, monkeypatch, capsys):
     from types import SimpleNamespace
     from google.api_core.exceptions import NotFound
@@ -175,7 +188,8 @@ def test_evidencias_sem_o_nome_do_projeto(retrato, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("script", ["gold/gold.py", "streaming/produtor.py", "streaming/consumidor.py",
-                                    "painel/exportar_retrato.py", "monitoramento/evidencias_streaming_gold.py",
+                                    "painel/exportar_retrato.py", "painel/exportar_site.py",
+                                    "monitoramento/evidencias_streaming_gold.py",
                                     "monitoramento/saude.py"])
 def test_scripts_importam_como_no_terminal(script):
     """O terminal põe a pasta do script em sys.path[0]; os outros testes importam pelo pacote."""

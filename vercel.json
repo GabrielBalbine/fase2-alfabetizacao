@@ -1,9 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "index.py": {
-      "maxDuration": 300,
-      "excludeFiles": "{tests/**,evidencias/**,scripts/**,.venv/**,.cache/**,.env}"
-    }
-  }
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "",
+  "outputDirectory": "site",
+  "cleanUrls": true
 }
