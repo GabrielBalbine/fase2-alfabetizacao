@@ -329,10 +329,13 @@ O resultado do ano-alvo e a distância até a meta nesse ano **não** estão na 
 
 ## Painel local
 
-`scripts/painel.sh` ou `streamlit run src/painel/app.py` (Windows). Três páginas:
-1. **Streaming ao vivo:** gera eventos, consome um micro-lote e mostra contagens, latência por lote, últimos eventos no Gold e quarentena, atualizando a cada 10 segundos.
-2. **Saúde do pipeline:** última execução de cada etapa e histórico, com o erro quando houver.
-3. **Indicadores (Gold):** ranking por UF, meta vs resultado com "sem meta" em destaque, evolução temporal e o seletor de `origem`.
+`scripts/painel.sh` ou `streamlit run src/painel/app.py` (Windows). Quatro páginas:
+1. **Visão geral:** o resultado do Brasil contra a meta, quantas UFs e municípios atingiram a meta, um mapa das UFs com a taxa de alfabetização e o diagrama do pipeline.
+2. **Indicadores (Gold):** ranking e mapa por UF, meta vs resultado ordenado pela distância até a meta e colorido pela situação, com "sem meta" em destaque, evolução temporal e o seletor de `origem`.
+3. **Streaming ao vivo:** gera eventos, consome um micro-lote e mostra contagens, latência por lote, últimos eventos no Gold e quarentena, atualizando a cada 10 segundos.
+4. **Saúde do pipeline:** última execução de cada etapa e histórico, com o erro quando houver.
+
+O mapa usa a malha das UFs do IBGE (API de malhas, qualidade mínima, 32 KB), salva em `dados/mapa/` com a sigla de cada UF acrescentada; a fonte está em `dados/mapa/FONTE.txt`. Prints: `evidencias/painel/0-capa.png`, `5-mapa.png` e `6-meta-vs-resultado.png`.
 
 O painel só lê, exceto pelos dois botões do streaming. Cada um mostra primeiro o dry-run e só grava depois da confirmação. As consultas leem tabelas pequenas, têm cache e trava de 200 MiB, e os bytes processados aparecem na tela.
 

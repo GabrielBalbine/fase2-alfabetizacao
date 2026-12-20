@@ -6,11 +6,16 @@ Este guia é para quem vai revisar o projeto, gravar o vídeo ou mexer nos dados
 
 Abra https://fase2-alfabetizacao.vercel.app no navegador.
 
-Essa é a versão pública. Ela mostra o retrato exportado do BigQuery: os números ficam congelados na data que aparece na barra lateral. Ela não grava nada, e os botões aparecem desligados. Na primeira abertura, ou depois de muito tempo parada, pode levar alguns segundos para carregar.
+Essa é a versão pública. Ela mostra o retrato exportado do BigQuery: os números ficam congelados na data que aparece na barra lateral. Ela não grava nada: os botões do streaming só existem na versão local. Na primeira abertura, ou depois de muito tempo parada, pode levar alguns segundos para carregar.
 
 ## 2. O que cada página mostra
 
-Troque de página pela barra lateral.
+Troque de página pela barra lateral. O site abre na Visão geral.
+
+**Visão geral**
+- Mostra os números principais: Brasil contra a meta, UFs na meta, municípios na meta e eventos processados pelo streaming. O ícone "?" de cada número explica o recorte.
+- O mapa mostra a taxa de alfabetização por UF: quanto mais escuro, maior a taxa. Passe o mouse para ver o valor e a situação diante da meta.
+- O diagrama mostra o caminho do dado, da fonte até o painel.
 
 **Streaming ao vivo**
 - Os quatro números do topo são as mensagens recebidas, válidas, inválidas (mandadas para a quarentena) e duplicadas (descartadas pelo `event_id`).
@@ -24,18 +29,19 @@ Troque de página pela barra lateral.
 
 **Indicadores (Gold)**
 - Use os filtros do topo: origem, ano, rede, UF e município.
-- O ranking mostra a taxa de alfabetização por UF.
-- O gráfico de meta vs resultado mostra a barra do resultado com um traço na meta. Os contadores separam os territórios em "atingiu", "não atingiu", "sem meta" e "sem resultado".
+- As abas "Ranking por UF" e "Mapa" mostram a taxa de alfabetização por UF de dois jeitos.
+- O gráfico de meta vs resultado mostra a barra do resultado com um traço preto na meta. Verde atingiu e vermelho não atingiu; a ordem vai de quem mais passou da meta para quem ficou mais longe. Os contadores separam os territórios em "atingiu", "não atingiu", "sem meta" e "sem resultado".
 - Escolha uma UF para ver a evolução temporal.
 - Origem `oficial` mostra só dados do INEP. `simulado` mostra só os eventos do streaming. `ambos` mistura os dois e mostra um aviso amarelo, porque dado simulado não é resultado oficial. Azul é sempre oficial e laranja é sempre simulado.
 
 ## 3. Roteiro curto para o vídeo
 
-1. **Indicadores:** origem `oficial`, ano 2024, rede "Pública (estadual e municipal)". Mostre o ranking e o meta vs resultado (11 UFs atingiram, 13 não atingiram, 1 sem meta).
-2. **Indicadores:** troque para `ambos` e a UF para SP. Mostre o aviso e a cor laranja do simulado.
-3. **Streaming ao vivo:** recebidos, válidos, inválidos e duplicados, e depois a quarentena com os motivos.
-4. **Saúde do pipeline:** a falha controlada e o alerta que chegou no celular (`evidencias/alerta/ntfy-falha-controlada.png`).
-5. Para mostrar o streaming rodando de verdade, use a versão local com BigQuery (seção 4).
+1. **Visão geral:** os quatro números (Brasil com 59,19%, abaixo da meta de 59,9%), o mapa e o diagrama do pipeline.
+2. **Indicadores:** origem `oficial`, ano 2024, rede "Pública (estadual e municipal)". Mostre o ranking, a aba do mapa e o meta vs resultado (11 UFs atingiram, 13 não atingiram, 1 sem meta).
+3. **Indicadores:** troque para `ambos` e a UF para SP. Mostre o aviso e a cor laranja do simulado.
+4. **Streaming ao vivo:** recebidos, válidos, inválidos e duplicados, e depois a quarentena com os motivos.
+5. **Saúde do pipeline:** a falha controlada e o alerta que chegou no celular (`evidencias/alerta/ntfy-falha-controlada.png`).
+6. Para mostrar o streaming rodando de verdade, use a versão local com BigQuery (seção 4).
 
 ## 4. Rodar no seu computador
 
