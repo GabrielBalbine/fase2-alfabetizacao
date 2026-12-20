@@ -62,6 +62,8 @@ def numero(valor, casas=1, unidade=""):
 
 def rodar(script, argumentos):
     """Os scripts rodam em outro processo, do mesmo jeito que no terminal."""
+    if os.getenv("PAINEL_SOMENTE_RETRATO") == "1":
+        raise RuntimeError("Versão pública do painel: nenhum script é executado.")
     r = subprocess.run([sys.executable, str(dados.RAIZ / "src" / "streaming" / script), *argumentos],
                        cwd=dados.RAIZ, capture_output=True, text=True, encoding="utf-8",
                        env={**os.environ, "PYTHONIOENCODING": "utf-8"})
@@ -70,6 +72,9 @@ def rodar(script, argumentos):
 
 def acao(rotulo, script, argumentos, chave, desativada):
     """Botão em dois passos: o primeiro clique mostra o dry-run; só a confirmação grava."""
+    if desativada:  # a trava vale no servidor, não só na tela
+        st.button(rotulo, key=f"{chave}_dry", disabled=True)
+        return
     if st.button(rotulo, key=f"{chave}_dry", disabled=desativada):
         with st.spinner("Dry-run..."):
             st.session_state[chave] = (argumentos, *rodar(script, [*argumentos, "--dry-run"]))
