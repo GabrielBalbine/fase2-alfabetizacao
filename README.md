@@ -8,7 +8,6 @@ Pipeline de dados (batch + streaming) em nuvem, na Arquitetura Medalhão (Bronze
 - Gabriel Balbine de Andrades 
 - Gerferson André Silva Costa 
 - Giulliano Alves Souza Machado 
-- Matheus da Silva Lima
 
 > **Status em 20/12/2026:** ingestão batch, camada Bronze, camada Silver e qualidade de dados implementadas e executadas no BigQuery. As demais etapas estão listadas como pendentes no [checklist](#checklist-de-pendências). Este README só descreve como implementado o que existe no repositório.
 
