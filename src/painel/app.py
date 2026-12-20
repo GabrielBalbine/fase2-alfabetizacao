@@ -119,7 +119,7 @@ def pagina_capa(demonstracao):
     ufs = oficial[(oficial["nivel"] == "uf") & (oficial["ano"] == ano) & (oficial["rede"] == "5")]
     muns = oficial[(oficial["nivel"] == "municipio") & (oficial["ano"] == ano) & (oficial["rede"] == "3")]
 
-    c1, c2, c3, c4 = st.columns(4)
+    (c1, c2), (c3, c4) = st.columns(2), st.columns(2)  # 2x2: com 4 por linha, os números cortam em telas médias
     if not brasil.empty:
         b = brasil.iloc[0]
         c1.metric(f"Brasil, {ano}", numero(b["resultado"], 2, "%"),
