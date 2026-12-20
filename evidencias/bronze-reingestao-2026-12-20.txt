@@ -1,0 +1,23 @@
+run_id: 9586fedc-8d1e-426f-81af-881ae8de0bc0
+[alunos] bytes estimados: 423435976
+[alunos] job_id=a7a53a97-efcd-4a75-b1e4-144f3ce89135 bytes_processados=423435976
+[alunos] linhas: fonte=6090791 bronze=6090791
+[municipio] bytes estimados: 3210237
+[municipio] job_id=9808059a-cd57-49c8-a9e0-244136c5adac bytes_processados=3210237
+[municipio] linhas: fonte=36411 bronze=36411
+[uf] bytes estimados: 8480
+[uf] job_id=190a2447-07f1-4495-9b00-4deaed748cca bytes_processados=8480
+[uf] linhas: fonte=80 bronze=80
+[meta_alfabetizacao_brasil] bytes estimados: 270
+[meta_alfabetizacao_brasil] job_id=c57e9f68-4b31-4279-90f7-d7e691d4cf0c bytes_processados=270
+[meta_alfabetizacao_brasil] linhas: fonte=3 bronze=3
+[meta_alfabetizacao_uf] bytes estimados: 7374
+[meta_alfabetizacao_uf] job_id=b4fa1fac-b0c9-43ca-9370-85d871f6bc41 bytes_processados=7374
+[meta_alfabetizacao_uf] linhas: fonte=81 bronze=81
+[meta_alfabetizacao_municipio] bytes estimados: 1151232
+[meta_alfabetizacao_municipio] job_id=e616ed8c-eaa8-4d20-8602-ea050a976eb4 bytes_processados=1151232
+[meta_alfabetizacao_municipio] linhas: fonte=10704 bronze=10704
+[dicionario] bytes estimados: 1174
+[dicionario] job_id=d30b2e90-655d-44c2-821a-f2da7f3449c6 bytes_processados=1174
+[dicionario] linhas: fonte=27 bronze=27
+Ingestão concluída.
