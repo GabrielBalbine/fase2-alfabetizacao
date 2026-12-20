@@ -3,3 +3,5 @@
 __pycache__/
 *.json
 .vscode/
+.cache/
+.pytest_cache/
