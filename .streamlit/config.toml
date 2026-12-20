@@ -8,3 +8,7 @@ gatherUsageStats = false
 # Sem login e com botoes que gravam no BigQuery: so aceita conexao da propria maquina
 [server]
 address = "localhost"
+
+# Esconde Deploy/Stop e o menu de desenvolvedor de quem só visita
+[client]
+toolbarMode = "viewer"

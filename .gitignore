@@ -5,3 +5,6 @@ __pycache__/
 .vscode/
 .cache/
 .pytest_cache/
+.vercel/
+.playwright-mcp/
+!vercel.json

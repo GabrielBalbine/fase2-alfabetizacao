@@ -62,6 +62,13 @@ def test_painel_mostra_a_falha(retrato):
     assert "falha controlada" in app.error[0].value
 
 
+def test_versao_publica_nao_tem_como_gravar(retrato, monkeypatch):
+    monkeypatch.setenv("PAINEL_SOMENTE_RETRATO", "1")
+    app = AppTest.from_file(APP, default_timeout=60).run()
+    assert not app.exception and not app.sidebar.toggle and app.metric[0].value == "80"
+    assert app.button and all(b.disabled for b in app.button)
+
+
 def test_saude_acusa_falha_do_gold_e_nao_exige_streaming(nuvem, monkeypatch, capsys):
     from types import SimpleNamespace
     from google.api_core.exceptions import NotFound
@@ -116,6 +123,23 @@ def test_formato_do_alerta(monkeypatch, formato):
         assert titulo and corpo == "Falha em <projeto>.silver"
     else:
         assert titulo is None and json.loads(corpo) == {"content": mensagem, "text": mensagem}
+
+
+def test_alerta_no_whatsapp_sem_o_projeto(monkeypatch):
+    chamadas = []
+
+    class Resposta:
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(alerta.requests, "get", lambda url, **kw: chamadas.append(kw["params"]) or Resposta())
+    monkeypatch.delenv("ALERTA_WEBHOOK_URL", raising=False)
+    alerta.enviar_alerta("Falha em projeto-teste.silver")
+    assert chamadas == []  # sem telefone e apikey, não tenta
+    monkeypatch.setenv("ALERTA_WHATSAPP_TELEFONE", "+5500000000000")
+    monkeypatch.setenv("ALERTA_WHATSAPP_APIKEY", "123")
+    alerta.enviar_alerta("Falha em projeto-teste.silver")
+    assert chamadas[0]["text"] == "Alerta do pipeline: Falha em <projeto>.silver"
 
 
 def test_evidencias_sem_o_nome_do_projeto(retrato, tmp_path, monkeypatch):

@@ -317,7 +317,11 @@ def main():
     st.set_page_config(page_title="Pipeline de alfabetização", page_icon="📚", layout="wide")
     st.sidebar.title("Pipeline de alfabetização")
     pagina = st.sidebar.radio("Página", ["Streaming ao vivo", "Saúde do pipeline", "Indicadores (Gold)"])
-    demonstracao = st.sidebar.toggle("Modo demonstração (sem internet)", value="--demonstracao" in sys.argv)
+    if os.getenv("PAINEL_SOMENTE_RETRATO") == "1":  # versão hospedada: sem credenciais e sem gravar nada
+        demonstracao = True
+        st.sidebar.info("Versão pública: só leitura, com o retrato exportado do BigQuery.")
+    else:
+        demonstracao = st.sidebar.toggle("Modo demonstração (sem internet)", value="--demonstracao" in sys.argv)
     if demonstracao:
         exportado = dados.data_do_retrato()
         if exportado is None:
