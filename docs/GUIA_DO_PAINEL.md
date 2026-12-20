@@ -6,11 +6,11 @@ Este guia é para quem vai revisar o projeto, gravar o vídeo ou mexer nos dados
 
 Abra https://fase2-alfabetizacao.vercel.app no navegador.
 
-Essa é a versão pública. Ela mostra o retrato exportado do BigQuery: os números ficam congelados na data que aparece na barra lateral. Ela não grava nada: os botões do streaming só existem na versão local. Na primeira abertura, ou depois de muito tempo parada, pode levar alguns segundos para carregar.
+Essa é a versão pública: um site estático com as mesmas quatro páginas do painel. Ela mostra o retrato exportado do BigQuery: os números ficam congelados na data que aparece no rodapé. Ela não grava nada: os botões do streaming só existem na versão local. O botão no canto superior direito troca o tema (sistema, claro ou escuro).
 
 ## 2. O que cada página mostra
 
-Troque de página pelo menu do topo. O site abre na Visão geral. Para mudar entre tema claro e escuro, use o menu ⋮, no canto superior direito.
+Troque de página pelo menu do topo. O site abre na Visão geral. Para mudar entre tema claro e escuro, use o botão no canto superior direito (no painel local, o menu ⋮).
 
 **Visão geral**
 - Mostra os números principais: Brasil contra a meta, UFs na meta, municípios na meta e eventos processados pelo streaming. O ícone "?" de cada número explica o recorte.
@@ -55,7 +55,7 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-**Sem internet nem credencial:** rode `streamlit run src/painel/app.py -- --demonstracao`. É igual à versão pública.
+**Sem internet nem credencial:** rode `streamlit run src/painel/app.py -- --demonstracao`. Mostra os mesmos números da versão pública.
 
 **Com o BigQuery, com os botões ligados:**
 1. Copie o `.env.example` para `.env` e preencha `GCP_PROJECT_ID`.
@@ -75,9 +75,10 @@ python src/silver/silver.py --dry-run     # depois: python src/silver/silver.py 
 python src/gold/gold.py --dry-run         # depois: python src/gold/gold.py
 python src/monitoramento/saude.py         # tudo deve sair OK
 python src/painel/exportar_retrato.py     # novo retrato em dados/retrato/
+python src/painel/exportar_site.py        # dados do site público em site/dados/ (não acessa a rede)
 ```
 
-Depois, faça o commit de `dados/retrato/` e abra um PR. Quando o PR entrar no `main` e o fork ligado à Vercel for sincronizado, a versão pública mostra os números novos.
+Depois, faça o commit de `dados/retrato/` e `site/dados/` e abra um PR. Quando o PR entrar no `main` e o fork ligado à Vercel for sincronizado, a versão pública mostra os números novos.
 
 **Cuidado com o espaço:** o sandbox tem 10 GiB para a vida toda do projeto, e apagar tabela não devolve espaço. O total está perto de 7,3 GiB. Uma execução completa da Silver ainda cabe; duas, provavelmente não. Não rode a Silver "só para testar": use o `--dry-run`.
 

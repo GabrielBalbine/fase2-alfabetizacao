@@ -17,7 +17,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # permite importar
 import altair as alt  # noqa: E402
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
-from comum.execucoes import execucoes, ultima  # noqa: E402
 from painel import dados  # noqa: E402
 
 AZUL, LARANJA, VERDE = "#257de0", "#f47230", "#00b894"
@@ -117,34 +116,30 @@ def pagina_capa(demonstracao):
     if ind.empty or metas.empty:
         st.info("O Gold ainda não foi publicado: rode `python src/gold/gold.py`.")
         return
-    oficial = metas[metas["origem"] == "oficial"]
-    ano = int(oficial.loc[oficial["meta"].notna(), "ano"].max())
-    brasil = oficial[(oficial["nivel"] == "brasil") & (oficial["rede"] == "5") & (oficial["ano"] == ano)]
-    ufs = oficial[(oficial["nivel"] == "uf") & (oficial["ano"] == ano) & (oficial["rede"] == "5")]
-    muns = oficial[(oficial["nivel"] == "municipio") & (oficial["ano"] == ano) & (oficial["rede"] == "3")]
+    r = dados.resumo_capa(ind, metas, lotes)
+    ano = r["ano"]
+    ufs = metas[(metas["origem"] == "oficial") & (metas["nivel"] == "uf") & (metas["ano"] == ano)
+                & (metas["rede"] == "5")]
 
     (c1, c2), (c3, c4) = st.columns(2), st.columns(2)  # 2x2: com 4 por linha, os números cortam em telas médias
-    if not brasil.empty:
-        b = brasil.iloc[0]
+    if r["brasil"]:
+        b = r["brasil"]
         c1.metric(f"Brasil, {ano}", numero(b["resultado"], 2, "%"), icon=":material/flag:", border=True,
                   delta=f"{numero(b['distancia_pp'], 2)} pp da meta ({numero(b['meta'], 1, '%')})",
                   help="Rede pública (estadual e municipal): média dos municípios ponderada pelo peso amostral.")
-    com_meta = ufs[ufs["meta"].notna()]
-    sem_meta = len(ufs) - len(com_meta)
-    c2.metric("UFs na meta", f"{(com_meta['situacao'] == 'atingiu').sum()} de {len(com_meta)}",
-              icon=":material/map:", border=True,
+    u, m = r["ufs"], r["municipios"]
+    c2.metric("UFs na meta", f"{u['atingiu']} de {u['com_meta']}", icon=":material/map:", border=True,
               help="Rede pública (estadual e municipal)."
-                   + (f" {sem_meta} UF(s) sem meta publicada." if sem_meta else ""))
-    m_meta = muns[muns["meta"].notna() & muns["resultado"].notna()]
-    atingiram = (m_meta["situacao"] == "atingiu").sum()
-    c3.metric("Municípios na meta", numero(100 * atingiram / max(len(m_meta), 1), 0, "%"),
+                   + (f" {u['sem_meta']} UF(s) sem meta publicada." if u["sem_meta"] else ""))
+    c3.metric("Municípios na meta", numero(100 * m["atingiu"] / max(m["com_meta"], 1), 0, "%"),
               icon=":material/location_city:", border=True,
-              help=f"Rede municipal: {numero(atingiram, 0)} de {numero(len(m_meta), 0)} municípios com meta "
+              help=f"Rede municipal: {numero(m['atingiu'], 0)} de {numero(m['com_meta'], 0)} municípios com meta "
                    "e resultado.")
-    if not lotes.empty:
-        c4.metric("Eventos no streaming", numero(lotes["recebidos"].sum(), 0), icon=":material/bolt:", border=True,
-                  help=f"{numero(lotes['validos'].sum(), 0)} válidos, {numero(lotes['invalidos'].sum(), 0)} na "
-                       f"quarentena e {numero(lotes['duplicados'].sum(), 0)} duplicados descartados.")
+    if r["streaming"]:
+        e = r["streaming"]
+        c4.metric("Eventos no streaming", numero(e["recebidos"], 0), icon=":material/bolt:", border=True,
+                  help=f"{numero(e['validos'], 0)} válidos, {numero(e['invalidos'], 0)} na "
+                       f"quarentena e {numero(e['duplicados'], 0)} duplicados descartados.")
 
     esquerda, direita = st.columns([3, 2], gap="large")
     with esquerda, st.container(border=True):
@@ -338,42 +333,28 @@ def pagina_saude(demonstracao):
     if metricas.empty:
         st.info("Nenhuma métrica registrada.")
         return
-    limpas = metricas.astype(object).where(metricas.notna(), None)
-    rodadas = execucoes(list(limpas.itertuples(index=False)))
-    linhas = metricas.groupby(["run_id", "etapa"])[["linhas_entrada", "linhas_saida"]].sum()
-
-    def descrever(r):
-        entrada, saida = linhas.loc[(r.run_id, r.etapa)]
-        return {"Etapa": r.etapa, "Status": "✅ SUCESSO" if r.status == "SUCESSO" else "❌ FALHA",
-                "Término": pd.Timestamp(r.fim).tz_convert(FUSO).strftime("%d/%m/%Y %H:%M:%S"),
-                "Duração (s)": round(r.duracao_s, 1), "Linhas lidas": int(entrada), "Linhas gravadas": int(saida),
-                "Erro": r.erro or "", "Execução": r.run_id[:8]}
-
-    ultimas = [u for e in ETAPAS if (u := ultima(rodadas, e))]
-    falhas = [u for u in ultimas if u.status != "SUCESSO"]
+    r = dados.saude(metricas, ETAPAS, FUSO)
+    falhas = [u for u in r["ultimas"] if "FALHA" in u["Status"]]
     for u in falhas:
-        st.error(f"A última execução de **{u.etapa}** ({u.run_id[:8]}) falhou: {u.erro}")
+        st.error(f"A última execução de **{u['Etapa']}** ({u['Execução']}) falhou: {u['Erro']}")
     if not falhas:
         st.success("A última execução de todas as etapas registradas terminou com sucesso.")
-    if ultimas:
-        colunas = [c for _ in range(0, len(ultimas), 3) for c in st.columns(3)]  # 3 por linha: nomes cabem
-        for coluna, u in zip(colunas, ultimas):
-            ok = u.status == "SUCESSO"
-            coluna.metric(u.etapa, "OK" if ok else "Falhou", border=True,
+    if r["ultimas"]:
+        colunas = [c for _ in range(0, len(r["ultimas"]), 3) for c in st.columns(3)]  # 3 por linha: nomes cabem
+        for coluna, u in zip(colunas, r["ultimas"]):
+            ok = "SUCESSO" in u["Status"]
+            coluna.metric(u["Etapa"], "OK" if ok else "Falhou", border=True,
                           icon=":material/check_circle:" if ok else ":material/error:",
-                          help=f"Terminou em {pd.Timestamp(u.fim).tz_convert(FUSO):%d/%m/%Y %H:%M}, "
-                               f"execução {u.run_id[:8]}.")
+                          help=f"Terminou em {u['Término']}, execução {u['Execução']}.")
     with st.container(border=True):
         st.subheader(":material/checklist: Última execução de cada etapa")
-        st.dataframe(pd.DataFrame(map(descrever, ultimas)), hide_index=True)
-        faltam = [e for e in ETAPAS if not ultima(rodadas, e)]
-        if faltam:
-            st.caption("Sem execução registrada: " + ", ".join(faltam))
+        st.dataframe(pd.DataFrame(r["ultimas"]), hide_index=True)
+        if r["faltam"]:
+            st.caption("Sem execução registrada: " + ", ".join(r["faltam"]))
     with st.container(border=True):
         st.subheader(":material/history: Histórico")
         etapa = st.selectbox("Etapa", ["Todas", *ETAPAS])
-        st.dataframe(pd.DataFrame([descrever(r) for r in reversed(rodadas) if etapa in ("Todas", r.etapa)]),
-                     hide_index=True)
+        st.dataframe(pd.DataFrame([h for h in r["historico"] if etapa in ("Todas", h["Etapa"])]), hide_index=True)
     st.caption("A verificação completa, com atualização da fonte e expiração das tabelas, é "
                "`python src/monitoramento/saude.py`.")
     rodape(metricas=lidos)
