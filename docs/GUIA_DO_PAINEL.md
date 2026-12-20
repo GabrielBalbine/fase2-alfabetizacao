@@ -78,7 +78,9 @@ python src/painel/exportar_retrato.py     # novo retrato em dados/retrato/
 python src/painel/exportar_site.py        # dados do site público em site/dados/ (não acessa a rede)
 ```
 
-Depois, faça o commit de `dados/retrato/` e `site/dados/` e abra um PR. Quando o PR entrar no `main` e o fork ligado à Vercel for sincronizado, a versão pública mostra os números novos.
+Depois, faça o commit de `dados/retrato/` e `site/dados/` e abra um PR. Quando o PR entrar no `main`, a versão pública mostra os números novos em cerca de um minuto.
+
+**Como a versão pública se atualiza:** a Vercel está ligada ao fork `GabrielBalbine/fase2-alfabetizacao`. A cada push no `main` deste repositório, o workflow `.github/workflows/avisar-fork.yml` avisa o fork, que sincroniza na hora, e a Vercel publica. O aviso usa o segredo `TOKEN_FORK_VERCEL` (Settings > Secrets and variables > Actions), um token fine-grained do Gabriel com acesso só ao fork e permissão *Contents: Read and write*. Sem o segredo, o fork ainda sincroniza por um agendamento a cada 15 minutos, que o GitHub às vezes atrasa.
 
 **Cuidado com o espaço:** o sandbox tem 10 GiB para a vida toda do projeto, e apagar tabela não devolve espaço. O total está perto de 7,3 GiB. Uma execução completa da Silver ainda cabe; duas, provavelmente não. Não rode a Silver "só para testar": use o `--dry-run`.
 
