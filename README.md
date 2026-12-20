@@ -331,7 +331,7 @@ Código em `src/comum/alerta.py`. Quando uma regra bloqueante falha ou a Silver 
 
 `python src/monitoramento/testar_alerta.py` testa o alerta com um webhook falso local, sem canal real e sem gravar nada no BigQuery: a mensagem chegou em poucos milissegundos, e com uma regra bloqueante falhando a Silver não publicou e disparou o alerta. Log: `evidencias/monitoramento-teste-alerta.txt`.
 
-**Sem servidor, com o ntfy.sh:** defina `ALERTA_WEBHOOK_URL=https://ntfy.sh/<tópico>` e `ALERTA_FORMATO=ntfy`. Não exige conta, e o alerta aparece no navegador ou no app do celular. Escolha um nome de tópico com sufixo aleatório e guarde-o só no `.env`, porque o tópico é público para quem souber o nome. Os alertas do streaming e do Gold levam só o tipo do erro, e o detalhe fica na métrica. Os da Silver e da verificação de saúde incluem parte da mensagem de erro, que pode citar o nome do projeto.
+**Sem servidor, com o ntfy.sh:** defina `ALERTA_WEBHOOK_URL=https://ntfy.sh/<tópico>` e `ALERTA_FORMATO=ntfy`. Não exige conta, e o alerta aparece no navegador ou no app do celular. Escolha um nome de tópico com sufixo aleatório e guarde-o só no `.env`, porque o tópico é público para quem souber o nome. Os alertas do streaming e do Gold levam só o tipo do erro, e os da verificação de saúde só a etapa que falhou; o detalhe fica na métrica. O da Silver inclui parte da mensagem de erro. No formato ntfy, o nome do projeto é removido de qualquer mensagem.
 
 Teste de 20/12/2026: uma falha controlada no consumidor gerou o alerta no ntfy (`evidencias/alerta/ntfy-falha-controlada.png`). O envio foi real, mas o consumidor rodou no ambiente local de testes, e não no BigQuery. Para repetir: `python src/streaming/consumidor.py --simular-falha`.
 

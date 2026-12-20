@@ -17,8 +17,11 @@ def enviar_alerta(mensagem: str) -> bool:
         return False
     try:
         if os.environ.get("ALERTA_FORMATO") == "ntfy":
+            # O tópico é público, e mensagens de erro do BigQuery citam o projeto
+            projeto = os.environ.get("GCP_PROJECT_ID")
+            texto = mensagem.replace(projeto, "<projeto>") if projeto else mensagem
             # Cabeçalho HTTP só aceita ASCII com segurança; acima de 4 KB o ntfy transforma o texto em anexo
-            resposta = requests.post(url, data=mensagem[:1900].encode("utf-8"), timeout=10,
+            resposta = requests.post(url, data=texto[:1900].encode("utf-8"), timeout=10,
                                      headers={"Title": "Alerta do pipeline de alfabetizacao", "Priority": "high"})
         else:
             # "content" é o campo do Discord; "text" é o do Slack, Google Chat e Teams

@@ -87,6 +87,7 @@ def test_saude_acusa_falha_do_gold_e_nao_exige_streaming(nuvem, monkeypatch, cap
     assert saude.main() == 0 and "dataset ainda não criado" in capsys.readouterr().out
     registrar_metrica({**nova_metrica("r", "gold", "indicador_uf"), "erro": "quebrou"})
     assert saude.main() == 1 and "a última execução de gold" in alertas[0]
+    assert "quebrou" not in alertas[0] and "quebrou" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("formato", ["ntfy", "json"])
@@ -107,13 +108,14 @@ def test_formato_do_alerta(monkeypatch, formato):
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     monkeypatch.setenv("ALERTA_WEBHOOK_URL", f"http://127.0.0.1:{servidor.server_port}")
     monkeypatch.setenv("ALERTA_FORMATO", formato)
-    assert alerta.enviar_alerta("Falha na ingestão")
+    mensagem = "Falha em projeto-teste.silver"
+    assert alerta.enviar_alerta(mensagem)
     servidor.shutdown()
     titulo, corpo = recebidos[0]
     if formato == "ntfy":
-        assert titulo and corpo == "Falha na ingestão"
+        assert titulo and corpo == "Falha em <projeto>.silver"
     else:
-        assert titulo is None and json.loads(corpo) == {"content": "Falha na ingestão", "text": "Falha na ingestão"}
+        assert titulo is None and json.loads(corpo) == {"content": mensagem, "text": mensagem}
 
 
 def test_evidencias_sem_o_nome_do_projeto(retrato, tmp_path, monkeypatch):
