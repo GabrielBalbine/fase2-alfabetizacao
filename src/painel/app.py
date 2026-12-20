@@ -62,6 +62,8 @@ def numero(valor, casas=1, unidade=""):
 
 def rodar(script, argumentos):
     """Os scripts rodam em outro processo, do mesmo jeito que no terminal."""
+    if os.getenv("PAINEL_SOMENTE_RETRATO") == "1":
+        raise RuntimeError("Versão pública do painel: nenhum script é executado.")
     r = subprocess.run([sys.executable, str(dados.RAIZ / "src" / "streaming" / script), *argumentos],
                        cwd=dados.RAIZ, capture_output=True, text=True, encoding="utf-8",
                        env={**os.environ, "PYTHONIOENCODING": "utf-8"})
@@ -70,6 +72,9 @@ def rodar(script, argumentos):
 
 def acao(rotulo, script, argumentos, chave, desativada):
     """Botão em dois passos: o primeiro clique mostra o dry-run; só a confirmação grava."""
+    if desativada:  # a trava vale no servidor, não só na tela
+        st.button(rotulo, key=f"{chave}_dry", disabled=True)
+        return
     if st.button(rotulo, key=f"{chave}_dry", disabled=desativada):
         with st.spinner("Dry-run..."):
             st.session_state[chave] = (argumentos, *rodar(script, [*argumentos, "--dry-run"]))
@@ -317,7 +322,11 @@ def main():
     st.set_page_config(page_title="Pipeline de alfabetização", page_icon="📚", layout="wide")
     st.sidebar.title("Pipeline de alfabetização")
     pagina = st.sidebar.radio("Página", ["Streaming ao vivo", "Saúde do pipeline", "Indicadores (Gold)"])
-    demonstracao = st.sidebar.toggle("Modo demonstração (sem internet)", value="--demonstracao" in sys.argv)
+    if os.getenv("PAINEL_SOMENTE_RETRATO") == "1":  # versão hospedada: sem credenciais e sem gravar nada
+        demonstracao = True
+        st.sidebar.info("Versão pública: só leitura, com o retrato exportado do BigQuery.")
+    else:
+        demonstracao = st.sidebar.toggle("Modo demonstração (sem internet)", value="--demonstracao" in sys.argv)
     if demonstracao:
         exportado = dados.data_do_retrato()
         if exportado is None:
