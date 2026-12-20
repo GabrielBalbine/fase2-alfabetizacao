@@ -10,7 +10,7 @@ Essa é a versão pública. Ela mostra o retrato exportado do BigQuery: os núme
 
 ## 2. O que cada página mostra
 
-Troque de página pela barra lateral. O site abre na Visão geral.
+Troque de página pelo menu do topo. O site abre na Visão geral. Para mudar entre tema claro e escuro, use o menu ⋮, no canto superior direito.
 
 **Visão geral**
 - Mostra os números principais: Brasil contra a meta, UFs na meta, municípios na meta e eventos processados pelo streaming. O ícone "?" de cada número explica o recorte.

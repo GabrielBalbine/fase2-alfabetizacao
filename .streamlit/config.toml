@@ -1,7 +1,3 @@
-[theme]
-base = "light"
-primaryColor = "#257de0"
-
 [browser]
 gatherUsageStats = false
 
@@ -12,3 +8,33 @@ address = "localhost"
 # Esconde Deploy/Stop e o menu de desenvolvedor de quem só visita
 [client]
 toolbarMode = "viewer"
+
+# Tema claro e escuro: o painel segue o sistema, e o menu ⋮ > Settings troca na hora
+[theme]
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+headingFontWeights = [700, 650, 600]
+baseRadius = "0.75rem"
+showWidgetBorder = true
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#257de0"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f3f6fb"
+textColor = "#191919"
+borderColor = "#e2e8f0"
+linkColor = "#1f6fcb"
+
+[theme.light.sidebar]
+backgroundColor = "#f3f6fb"
+
+[theme.dark]
+primaryColor = "#4d9cf0"
+backgroundColor = "#0d1117"
+secondaryBackgroundColor = "#161d2b"
+textColor = "#e6e9ef"
+borderColor = "#263043"
+linkColor = "#7ab6f7"
+
+[theme.dark.sidebar]
+backgroundColor = "#111826"
