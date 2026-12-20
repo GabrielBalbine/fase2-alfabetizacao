@@ -302,7 +302,9 @@ As camadas Silver e Gold servem de base para três usos. As análises abaixo mos
 
 ## Como executar
 
-1. Clonar o repositório e criar um ambiente virtual: `python -m venv .venv`.
+Pré-requisitos: Python 3.13 (versão testada), [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) e acesso ao projeto no BigQuery.
+
+1. Clonar o repositório, criar e ativar um ambiente virtual: `python -m venv .venv` e depois `.venv\Scripts\Activate.ps1` (Windows) ou `source .venv/bin/activate` (Linux e macOS).
 2. Instalar as dependências: `pip install -r requirements.txt`.
 3. Copiar `.env.example` para `.env` e preencher `GCP_PROJECT_ID`, `BQ_LOCATION`, `BRONZE_DATASET` e `SILVER_DATASET`. `ALERTA_WEBHOOK_URL` é opcional: com ele, os alertas vão para o canal do grupo.
 4. Autenticar: `gcloud auth application-default login`.
@@ -316,6 +318,8 @@ As camadas Silver e Gold servem de base para três usos. As análises abaixo mos
 12. Gerar a estimativa de custo: `python src/monitoramento/finops.py`.
 
 No sandbox, cada execução completa da Silver grava cerca de 1,85 GiB do limite vitalício de 10 GiB (ver [FinOps](#finops)). Para conferir sem gravar, use o `--dry-run`.
+
+**Teste em clone limpo (20/12/2026):** clone novo, ambiente virtual novo e dependências instaladas do zero. Os passos 1 a 4 e 7 a 12 terminaram como esperado. Para não gastar o limite de armazenamento do sandbox, a Silver rodou em dry run, e a falha foi demonstrada pelo `testar_alerta.py`, sem o `--simular-falha`. A ingestão da Bronze (passos 5 e 6) não foi repetida, porque grava no projeto compartilhado. O teste mostrou que faltava ativar o ambiente virtual no passo 1, e isso foi corrigido. Log: `evidencias/reprodutibilidade-clone-limpo.txt`.
 
 ## Checklist de pendências
 
@@ -382,7 +386,7 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 ### Cloud, reprodutibilidade e repositório
 - [x] Bronze executada na nuvem com evidências
 - [ ] Demais etapas executadas na nuvem, com evidências
-- [ ] Teste do passo a passo em um clone limpo
+- [x] Teste do passo a passo em um clone limpo (Silver em dry run e sem repetir a ingestão da Bronze, para poupar o limite do sandbox)
 - [ ] Orquestração com dependência, retentativa e agendamento (diferencial)
 - [ ] Infraestrutura como código (diferencial)
 - [ ] Testes automatizados das funções de transformação (diferencial)
