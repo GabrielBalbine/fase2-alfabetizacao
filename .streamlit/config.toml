@@ -1,0 +1,10 @@
+[theme]
+base = "light"
+primaryColor = "#257de0"
+
+[browser]
+gatherUsageStats = false
+
+# Sem login e com botoes que gravam no BigQuery: so aceita conexao da propria maquina
+[server]
+address = "localhost"
