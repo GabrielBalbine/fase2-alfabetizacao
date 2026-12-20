@@ -9,7 +9,7 @@ Pipeline de dados (batch + streaming) em nuvem, na Arquitetura Medalhão (Bronze
 - Gerferson André Silva Costa 
 - Giulliano Alves Souza Machado 
 
-> **Status em 20/12/2026:** ingestão batch, camada Bronze, camada Silver, qualidade de dados, monitoramento e FinOps implementados e executados no BigQuery. As demais etapas estão listadas como pendentes no [checklist](#checklist-de-pendências). Este README só descreve como implementado o que existe no repositório.
+> **Status em 20/12/2026:** ingestão batch, camada Bronze, camada Silver, qualidade de dados, monitoramento e FinOps implementados e executados no BigQuery. Streaming, Gold e painel local implementados e testados localmente, com a **execução no BigQuery pendente**. As demais etapas estão listadas como pendentes no [checklist](#checklist-de-pendências). Este README só descreve como implementado o que existe no repositório.
 
 ## Sumário
 1. [Contexto do desafio](#contexto-do-desafio)
@@ -19,13 +19,16 @@ Pipeline de dados (batch + streaming) em nuvem, na Arquitetura Medalhão (Bronze
 5. [Ingestão batch e camada Bronze](#ingestão-batch-e-camada-bronze)
 6. [Camada Silver](#camada-silver)
 7. [Qualidade de dados](#qualidade-de-dados)
-8. [Monitoramento](#monitoramento)
-9. [FinOps](#finops)
-10. [Decisões arquiteturais](#decisões-arquiteturais)
-11. [Aplicação em IA](#aplicação-em-ia)
-12. [Como executar](#como-executar)
-13. [Checklist de pendências](#checklist-de-pendências)
-14. [Limitações conhecidas](#limitações-conhecidas)
+8. [Streaming](#streaming)
+9. [Camada Gold](#camada-gold)
+10. [Painel local](#painel-local)
+11. [Monitoramento](#monitoramento)
+12. [FinOps](#finops)
+13. [Decisões arquiteturais](#decisões-arquiteturais)
+14. [Aplicação em IA](#aplicação-em-ia)
+15. [Como executar](#como-executar)
+16. [Checklist de pendências](#checklist-de-pendências)
+17. [Limitações conhecidas](#limitações-conhecidas)
 
 ## Contexto do desafio
 
@@ -69,7 +72,7 @@ Evidência: `evidencias/tamanho-tabelas-fonte.png` e `evidencias/explorando-tabe
 
 Fluxo geral: fontes (BigQuery da Base dos Dados e eventos simulados) -> Bronze (bruto) -> Silver (limpo e integrado, com validações de qualidade) -> Gold (indicadores, meta vs resultado, evolução temporal e dataset para a Fase 3), com monitoramento e controle de custos atravessando as etapas.
 
-**Implementado até agora:** fonte (batch) -> Bronze -> Silver (staging -> regras de qualidade -> publicação), no BigQuery, com métricas de todas essas etapas, alerta de falha e verificação de saúde. As demais etapas ainda não existem no repositório.
+**Implementado até agora:** fonte (batch) -> Bronze -> Silver (staging -> regras de qualidade -> publicação), no BigQuery, com métricas de todas essas etapas, alerta de falha e verificação de saúde. O streaming (fila simulada -> micro-lotes -> Gold), a camada Gold e o painel local estão no repositório, com testes, e ainda não foram executados no BigQuery.
 
 **Diagrama da arquitetura:** pendente. Será incluído quando refletir o que foi implementado.
 
@@ -205,15 +208,132 @@ Medidas: 148 municípios com indicador da rede municipal e sem meta, e nenhum re
 ### Demonstração de uma execução falhando
 `python src/silver/silver.py --simular-falha` injeta a cópia de uma linha no staging do indicador municipal. Na execução `02e82dd1`, as regras bloqueantes `contagem_indicador_municipio` e `chave_unica_indicador_municipio` falharam, a publicação foi interrompida e o processo terminou com erro. As tabelas publicadas continuaram com a execução `7583c239`, conferido pelo `_silver_run_id`. A etapa `qualidade` foi registrada com status `FALHA` em `metricas_execucao`, com o nome das regras. Log: `evidencias/qualidade-execucao-com-falha.txt`.
 
+## Streaming
+
+Código em `src/streaming/`. Os eventos são **simulados** e levam `origem = 'simulado'` do produtor até o Gold.
+
+> **Situação:** testado localmente (seção [Testes](#testes-automatizados)). A execução no BigQuery ainda está pendente, então não há aqui nenhum número de latência medido na nuvem. As evidências serão geradas em `evidencias/streaming/`.
+
+### Mensageria simulada
+O sandbox não tem Pub/Sub, streaming insert nem DML. A fila é a tabela `streaming.fila_eventos`, que o produtor alimenta com load jobs em append. O consumidor lê o que vem depois do ponteiro de progresso, guardado em `streaming.controle_consumo`, também em append (o ponteiro atual é o maior valor).
+
+`src/streaming/fila.py` define a interface (publicar, receber, confirmar) com duas implementações: `FilaBigQuery`, a real, e `FilaMemoria`, para os testes.
+
+**Em produção, com Pub/Sub (não implementado):** o produtor publicaria num tópico, o consumidor leria de uma assinatura e confirmaria cada mensagem (`ack`) depois de gravar. O ponteiro deixaria de existir, vários consumidores poderiam rodar em paralelo e as mensagens que falhassem repetidamente iriam para um tópico de mensagens mortas. Validação, deduplicação e escrita continuariam iguais.
+
+### Contrato do evento
+| Campo | Regra |
+|---|---|
+| `event_id` | UUID, chave de deduplicação |
+| `schema_version` | `1.0` |
+| `tipo_evento` | `atualizacao_indicador`, `nova_medicao` ou `atualizacao_meta` |
+| `id_municipio` ou `sigla_uf` | exatamente um dos dois, existente na Silver |
+| `ano`, `rede`, `serie` | mesmos códigos e tipos da Silver; medição de ano futuro é rejeitada |
+| `valor` | percentual de 0 a 100 |
+| `produced_at` | data e hora com fuso, no momento da produção |
+| `origem` | sempre `simulado`; um evento que se declare `oficial` é rejeitado |
+
+As referências de validação vêm da Silver (`src/streaming/referencias.py`). Se ela estiver indisponível, o consumidor usa a última versão carregada, guardada em arquivo local, e registra `referencias_origem = 'cache'` em `streaming.metricas_lote`.
+
+### O que acontece em cada micro-lote
+1. Recebe até N mensagens, ou o que houver até o tempo limite.
+2. Registra `ingested_at` e calcula `latencia_ms = ingested_at - produced_at`. Os dois carimbos são gerados em momentos e processos diferentes.
+3. Valida. O evento inválido fica com `status = 'invalido'` e o motivo.
+4. Deduplica por `event_id`, dentro do lote e contra o que já foi gravado.
+5. Acrescenta tudo em `streaming.eventos_bronze`, com o texto original, o status e as colunas `_ingestion_id`, `_ingestion_ts` e `_source_table`.
+6. Reconstrói `gold.eventos_simulados`, com o último evento válido de cada chave.
+7. Avança o ponteiro, só depois de tudo gravado.
+8. Grava as métricas.
+
+A **quarentena** (`streaming.quarentena`) é uma view sobre os inválidos de `eventos_bronze`. Assim, classificação e quarentena saem da mesma gravação e não podem divergir.
+
+### Batch vs streaming
+| | Batch (dados oficiais) | Streaming (eventos simulados) |
+|---|---|---|
+| Frequência | quando a fonte muda, poucas vezes por ano | contínua, em micro-lotes (intervalo padrão de 20 s) |
+| Latência | 3,6 min de pipeline, mas o dado pode ter semanas (ver [Latência medida](#latência-medida)) | limitada pelo intervalo do micro-lote e pelos load jobs; medida por evento e gravada por lote |
+| Unidade | tabela inteira | evento |
+| Garantia | cada execução é uma cópia completa; a Silver escolhe a versão mais recente | entrega **pelo menos uma vez** |
+| Se falhar | nada é publicado; roda de novo | o ponteiro não avança; o lote é entregue de novo |
+
+"Pelo menos uma vez" quer dizer que a mesma mensagem pode chegar duas vezes: o produtor pode republicar, e um lote que caiu no meio é reentregue. Por isso são necessárias duas proteções:
+- **deduplicação**, para a republicação do mesmo `event_id`;
+- **escrita idempotente**, para a reentrega: mensagens já gravadas são reconhecidas pela sequência e não entram outra vez, e a tabela do Gold é reconstruída a partir do bruto.
+
+## Camada Gold
+
+Código em `src/gold/`. Lê só as tabelas publicadas da Silver e grava apenas agregados, com `CREATE OR REPLACE TABLE ... AS SELECT`. Rodar duas vezes sobre a mesma Silver gera o mesmo conteúdo. Não há ano fixo no código. Para a orquestração, o ponto de entrada é `python src/gold/gold.py` ou a função `gold.gold.executar(run_id)`.
+
+> **Situação:** o esquema abaixo é a proposta implementada e testada localmente. Faltam a confirmação do grupo e a execução no BigQuery (evidências em `evidencias/gold/`).
+
+| Objeto | Grão | Conteúdo |
+|---|---|---|
+| `indicador_municipio` | ano, id_municipio, serie, rede | taxa, média, `alunos_avaliados`, `peso_amostral`, `ano_anterior`, `taxa_anterior`, `variacao_pp` |
+| `indicador_uf` | ano, sigla_uf, serie, rede | taxa oficial, `taxa_ponderada`, `alunos_avaliados` (o peso), `diferenca_ponderada_pp` e as colunas de evolução |
+| `meta_vs_resultado` | nivel, id_territorio, ano, serie, rede | resultado, `tipo_resultado`, meta, `ano_referencia_meta`, `distancia_pp`, `situacao` |
+| `dataset_fase3` | id_municipio, ano_alvo | entradas do ano anterior e o alvo |
+| `eventos_simulados` | medida, nivel, id_territorio, ano, serie, rede | último evento válido do streaming |
+| `vw_indicadores`, `vw_meta_vs_resultado` (views) | os mesmos, mais `origem` | união do oficial com o simulado |
+
+### Oficial e simulado nunca se misturam
+Os dois ficam em tabelas físicas separadas e só se encontram nas views, sempre com a coluna `origem`. Filtrar `origem = 'oficial'` devolve exatamente o que existia antes do streaming. Em `vw_meta_vs_resultado`, uma linha simulada pode comparar um resultado simulado com uma meta oficial (ou o contrário), e `origem_resultado` e `origem_meta` dizem de onde veio cada lado.
+
+### Meta vs resultado
+- A comparação é sempre na mesma rede e série. A fonte só tem metas para a rede municipal (municípios) e para a rede pública estadual e municipal (UFs e Brasil), a partir de 2024.
+- `situacao` tem quatro estados: `atingiu`, `não atingiu`, `sem meta` e `sem resultado`. Não ter meta é diferente de não atingir.
+- **Qual trajetória vale.** A meta de um mesmo ano aparece em mais de uma trajetória (`ano_referencia`). O Gold usa a mais recente entre as anteriores ao ano da meta, que é a que já era conhecida antes do resultado. A escolhida fica em `ano_referencia_meta`.
+- O resultado é sempre o indicador oficial, nunca a taxa de referência da meta (ver `evidencias/anomalias-fonte.md`). A fonte não publica indicador nacional, então o resultado do Brasil é a média ponderada dos municípios, com `tipo_resultado = 'ponderado'`.
+
+### Ponderação por alunos
+`taxa_ponderada` é a média das taxas municipais ponderada pelos alunos que preencheram a prova, contados em `silver.alunos`. O peso fica visível em `alunos_avaliados`. A rede `5` soma as redes estadual e municipal, pela definição do dicionário. Ao lado ficam `taxa_ponderada_peso_amostral` e `media_simples_municipios`, para comparar as três com a taxa oficial da UF. O script de evidências calcula essa comparação, e o resultado ainda depende da execução no BigQuery.
+
+### Evolução temporal
+`variacao_pp` é a diferença em pontos percentuais contra o ano anterior disponível, que fica explícito em `ano_anterior`. No primeiro ano da série, as três colunas são nulas.
+
+### Dataset da Fase 3
+Uma linha por município e ano-alvo, na rede que tem meta e só com dado oficial. O **alvo** é `alvo_atingiu_meta` (1 ou 0): o município atingiu a meta no ano-alvo?
+
+| Coluna | O que é | Por que não vaza |
+|---|---|---|
+| `id_municipio`, `sigla_uf`, `serie`, `rede` | identificação | não dependem do resultado |
+| `ano_alvo`, `ano_base` | ano previsto e o ano imediatamente anterior | servem para separar treino e teste por ano |
+| `taxa_ano_base`, `media_portugues_ano_base`, `proporcao_nivel_0_ano_base` a `proporcao_nivel_8_ano_base` | indicador do município | medidos no ano anterior |
+| `alunos_avaliados_ano_base`, `participacao_ano_base` | tamanho e participação | medidos no ano anterior |
+| `variacao_pp_ano_base` | evolução até o ano-base | usa o ano-base e o anterior a ele |
+| `taxa_uf_ano_base` | taxa oficial da UF | medida no ano anterior |
+| `meta_ano_alvo` | meta do ano previsto | fixada antes: a trajetória é de um ano de referência anterior |
+| `distancia_ate_meta_ano_base` | meta menos a taxa do ano-base | só usa as duas colunas acima |
+
+O resultado do ano-alvo e a distância até a meta nesse ano **não** estão na tabela, porque deles se deduz o alvo. Um teste altera os dados do ano-alvo e confere que só o alvo muda.
+
+**Limite atual:** com 2023 e 2024 na Silver, só existe um ano-alvo (2024), e as proporções por nível do ano-base 2023 são nulas na fonte. A separação entre treino e teste por ano só é possível depois que 2025 entrar na Silver.
+
+## Painel local
+
+`scripts/painel.sh` ou `streamlit run src/painel/app.py` (Windows). Três páginas:
+1. **Streaming ao vivo:** gera eventos, consome um micro-lote e mostra contagens, latência por lote, últimos eventos no Gold e quarentena, atualizando a cada 10 segundos.
+2. **Saúde do pipeline:** última execução de cada etapa e histórico, com o erro quando houver.
+3. **Indicadores (Gold):** ranking por UF, meta vs resultado com "sem meta" em destaque, evolução temporal e o seletor de `origem`.
+
+O painel só lê, exceto pelos dois botões do streaming. Cada um mostra primeiro o dry-run e só grava depois da confirmação. As consultas leem tabelas pequenas, têm cache e trava de 200 MiB, e os bytes processados aparecem na tela.
+
+**Modo demonstração, sem internet:** com acesso ao BigQuery, rode `python src/painel/exportar_retrato.py`, que salva um CSV por consulta em `dados/retrato/`. Depois, `scripts/painel.sh --demonstracao` (ou `streamlit run src/painel/app.py -- --demonstracao`) funciona sem rede e sem credencial. O retrato ainda não está no repositório, porque depende da execução no BigQuery.
+
 ## Monitoramento
 
 ### Métricas de todas as etapas
-Bronze, Silver e Qualidade gravam na mesma `bronze.metricas_execucao`, no mesmo formato, com as etapas `bronze`, `silver_staging`, `qualidade` e `silver`. As etapas de streaming e Gold devem gravar na mesma tabela.
+Bronze, Silver e Qualidade gravam na mesma `bronze.metricas_execucao`, no mesmo formato, com as etapas `bronze`, `silver_staging`, `qualidade` e `silver`. O streaming e o Gold gravam na mesma tabela, com as etapas `streaming` e `gold`.
+
+A tabela não tem colunas para inválidos, duplicados e latência. Esses números ficam em `streaming.metricas_lote`, uma linha por micro-lote. **Proposta para o grupo:** acrescentar `linhas_invalidas`, `linhas_duplicadas`, `latencia_p50_ms`, `latencia_p95_ms` e `latencia_max_ms` em `bronze.metricas_execucao`, aceitando nulo nas outras etapas.
 
 ### Alerta de falha
 Código em `src/comum/alerta.py`. Quando uma regra bloqueante falha ou a Silver termina com erro, o pipeline envia uma mensagem para o webhook configurado em `ALERTA_WEBHOOK_URL` no `.env` (Discord, Slack, Google Chat e Teams aceitam webhooks). Exemplo de mensagem: "a Silver NÃO foi publicada (run ...). Regras bloqueantes com falha: ...". O endereço do webhook fica só no `.env`, nunca no código. Sem webhook configurado, o alerta aparece no terminal e o fluxo segue igual. Se o webhook estiver fora do ar, o pipeline não quebra por causa disso.
 
 `python src/monitoramento/testar_alerta.py` testa o alerta com um webhook falso local, sem canal real e sem gravar nada no BigQuery: a mensagem chegou em poucos milissegundos, e com uma regra bloqueante falhando a Silver não publicou e disparou o alerta. Log: `evidencias/monitoramento-teste-alerta.txt`.
+
+**Sem servidor, com o ntfy.sh:** defina `ALERTA_WEBHOOK_URL=https://ntfy.sh/<tópico>` e `ALERTA_FORMATO=ntfy`. Não exige conta, e o alerta aparece no navegador ou no app do celular. Escolha um nome de tópico com sufixo aleatório e guarde-o só no `.env`, porque o tópico é público para quem souber o nome. Os alertas do streaming e do Gold levam só o tipo do erro, e o detalhe fica na métrica. Os da Silver e da verificação de saúde incluem parte da mensagem de erro, que pode citar o nome do projeto.
+
+Teste de 20/12/2026: uma falha controlada no consumidor gerou o alerta no ntfy (`evidencias/alerta/ntfy-falha-controlada.png`). O envio foi real, mas o consumidor rodou no ambiente local de testes, e não no BigQuery. Para repetir: `python src/streaming/consumidor.py --simular-falha`.
 
 ### Verificação de saúde
 `python src/monitoramento/saude.py` lê a tabela de métricas e os metadados da fonte e acusa:
@@ -221,6 +341,8 @@ Código em `src/comum/alerta.py`. Quando uma regra bloqueante falha ou a Silver 
 2. fonte modificada depois da última ingestão da Bronze (Bronze desatualizada);
 3. Bronze com ingestão mais nova que a última publicação da Silver (Silver desatualizada);
 4. tabela que expira em menos de 15 dias (no sandbox, as tabelas expiram 60 dias após a criação).
+
+Streaming e Gold entram nas verificações 1 e 4. Se ainda não rodaram, isso é informado, mas não conta como problema.
 
 Se encontrar problema, envia o alerta e termina com erro. Faz uma única consulta por verificação (o BigQuery cobra no mínimo 10 MB por consulta); o resto são metadados, que não cobram.
 
@@ -262,7 +384,7 @@ Código em `src/monitoramento/finops.py`, que lê as métricas, os metadados dos
 - O ambiente é o **sandbox** do BigQuery, sem faturamento: o custo real até aqui foi zero. A tabela acima projeta o mesmo desenho num projeto com faturamento.
 - O processamento é pequeno. O que cresce é o armazenamento da Bronze, porque cada ingestão acrescenta uma cópia inteira da fonte. Como o indicador é anual e a fonte muda poucas vezes por ano, ingerir só quando a fonte mudar mantém o armazenamento perto de 9,8 GiB em 12 meses, dentro da faixa gratuita. A verificação de saúde já detecta a mudança pelos metadados da fonte.
 - As 60 regras de qualidade faturam 1.561 MiB para 918 MiB processados, por causa do mínimo de 10 MB por consulta e por tabela. Juntar regras da mesma tabela em menos consultas reduziria isso.
-- A estimativa não inclui streaming nem Gold, que ainda não existem no repositório.
+- A estimativa não inclui streaming nem Gold, que ainda não foram executados no BigQuery. `python src/monitoramento/evidencias_streaming_gold.py` gera as quantidades medidas para incluí-los.
 
 ### Limite de armazenamento do sandbox
 No sandbox, o armazenamento tem limite de **10 GiB para toda a vida do projeto**, e apagar dados não devolve a cota ([documentação](https://cloud.google.com/bigquery/docs/sandbox)). Hoje há 2,46 GiB armazenados. Numa estimativa conservadora, que supõe que toda gravação conta, já foram usados cerca de 3,38 GiB. Cada execução completa da Silver grava cerca de 1,85 GiB, e a reingestão com 2025 vai gravar mais. Por isso, os testes de reprodutibilidade usam dry run, que não grava nada.
@@ -290,7 +412,7 @@ As três camadas ficam no BigQuery, como tabelas, sem data lake em arquivos.
 - **Partição e agrupamento só onde o volume justifica:** na tabela `alunos`. As outras tabelas têm poucas dezenas de milhares de linhas.
 
 ### Batch para os dados oficiais
-O indicador é anual, e a fonte foi modificada poucas vezes em 2026. Por isso a ingestão dos dados oficiais é em lote, e a recomendação é rodar quando a fonte muda, e não num intervalo fixo. A comparação com o streaming (latência, frequência e garantias) entra junto com a parte de streaming.
+O indicador é anual, e a fonte foi modificada poucas vezes em 2026. Por isso a ingestão dos dados oficiais é em lote, e a recomendação é rodar quando a fonte muda, e não num intervalo fixo. A comparação com o streaming está em [Batch vs streaming](#batch-vs-streaming).
 
 ## Aplicação em IA
 
@@ -306,7 +428,7 @@ Pré-requisitos: Python 3.13 (versão testada), [Google Cloud CLI](https://cloud
 
 1. Clonar o repositório, criar e ativar um ambiente virtual: `python -m venv .venv` e depois `.venv\Scripts\Activate.ps1` (Windows) ou `source .venv/bin/activate` (Linux e macOS).
 2. Instalar as dependências: `pip install -r requirements.txt`.
-3. Copiar `.env.example` para `.env` e preencher `GCP_PROJECT_ID`, `BQ_LOCATION`, `BRONZE_DATASET` e `SILVER_DATASET`. `ALERTA_WEBHOOK_URL` é opcional: com ele, os alertas vão para o canal do grupo.
+3. Copiar `.env.example` para `.env` e preencher `GCP_PROJECT_ID`, `BQ_LOCATION`, `BRONZE_DATASET` e `SILVER_DATASET`. As variáveis do streaming, do Gold e do painel já vêm com valores padrão. `ALERTA_WEBHOOK_URL` é opcional: com ele, os alertas vão para o canal do grupo.
 4. Autenticar: `gcloud auth application-default login`.
 5. Criar o dataset `bronze` no BigQuery, na mesma localização da fonte (US).
 6. Rodar: `python src/ingestao/ingestao_bronze.py` (todas as tabelas) ou, por exemplo, `python src/ingestao/ingestao_bronze.py uf dicionario` (só algumas).
@@ -316,6 +438,14 @@ Pré-requisitos: Python 3.13 (versão testada), [Google Cloud CLI](https://cloud
 10. Demonstrar a falha: `python src/silver/silver.py --simular-falha`.
 11. Verificar a saúde do pipeline: `python src/monitoramento/saude.py`. Testar o alerta sem canal real: `python src/monitoramento/testar_alerta.py`.
 12. Gerar a estimativa de custo: `python src/monitoramento/finops.py`.
+13. Rodar o Gold: `python src/gold/gold.py --dry-run` confere o SQL e estima os bytes; sem o `--dry-run`, constrói tudo. Precisa da Silver publicada.
+14. Demonstrar o streaming: `scripts/demo_streaming.sh` (dry-run, confirmação, produção, consumo e resumo). Ou, separadamente, `python src/streaming/produtor.py` e `python src/streaming/consumidor.py`, os dois com `--dry-run` e `--help`.
+15. Gerar as evidências do streaming e do Gold: `python src/monitoramento/evidencias_streaming_gold.py`.
+16. Exportar o retrato e abrir o painel: `python src/painel/exportar_retrato.py` e `scripts/painel.sh`.
+17. Rodar os testes: `python -m pytest`. Não precisa de credencial nem de `.env`.
+
+### Testes automatizados
+Os testes em `tests/` não acessam a nuvem. O cliente do BigQuery é trocado por um DuckDB em memória, e o SQL de produção é traduzido pelo sqlglot e executado de verdade. Cobrem cada motivo de rejeição, deduplicação, latência, queda no meio do lote, idempotência, média ponderada conferida à mão, "sem meta", trajetória da meta, não vazamento do dataset da Fase 3, painel e formato do alerta. Eles não substituem a execução no BigQuery: diferenças entre os dois bancos só aparecem lá, e o `--dry-run` é a primeira conferência.
 
 No sandbox, cada execução completa da Silver grava cerca de 1,85 GiB do limite vitalício de 10 GiB (ver [FinOps](#finops)). Para conferir sem gravar, use o `--dry-run`.
 
@@ -329,7 +459,7 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [ ] Confirmar o acesso à fonte direto pelo BigQuery como decisão do grupo
 - [ ] Decidir o projeto de nuvem definitivo e se o ambiente segue no sandbox ou passa a ter faturamento
 - [ ] Definir o formato único da tabela de métricas de execução
-- [ ] Fechar o esquema do Gold (contrato entre as camadas)
+- [ ] Fechar o esquema do Gold (contrato entre as camadas): proposta implementada, falta o grupo confirmar
 - [ ] Diagrama da arquitetura refletindo o que foi implementado
 
 ### Ingestão batch e Bronze
@@ -355,25 +485,25 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [x] Demonstração de uma execução falhando
 
 ### Streaming
-- [ ] Mecanismo de mensageria ou recepção de eventos (pode ser simulado)
-- [ ] Processamento incremental (micro-lotes ou contínuo)
-- [ ] Tratamento de evento inválido e duplicado
-- [ ] Latência medida de fato (carimbo de produção diferente do de ingestão)
-- [ ] Coluna que identifica a origem (oficial vs simulado)
-- [ ] Diferença de latência, frequência e garantias em relação ao batch, explicada no README
-- [ ] Evento chegando até a camada analítica
+- [x] Mecanismo de mensageria ou recepção de eventos (pode ser simulado)
+- [x] Processamento incremental (micro-lotes ou contínuo)
+- [x] Tratamento de evento inválido e duplicado
+- [ ] Latência medida de fato (carimbo de produção diferente do de ingestão): implementada, falta medir na nuvem
+- [x] Coluna que identifica a origem (oficial vs simulado)
+- [x] Diferença de latência, frequência e garantias em relação ao batch, explicada no README
+- [ ] Evento chegando até a camada analítica: implementado, falta executar na nuvem
 
 ### Gold
-- [ ] Indicadores por município e UF
-- [ ] Meta vs resultado com terceiro estado "sem meta" (ausência de meta é diferente de não atingir)
-- [ ] Comparar resultado e meta apenas no mesmo recorte de rede e série
-- [ ] Agregações ponderadas por alunos (média simples entre municípios não é o indicador nacional)
-- [ ] Evolução temporal do indicador
-- [ ] Dataset para a Fase 3, sem vazamento de alvo
+- [x] Indicadores por município e UF
+- [x] Meta vs resultado com terceiro estado "sem meta" (ausência de meta é diferente de não atingir)
+- [x] Comparar resultado e meta apenas no mesmo recorte de rede e série
+- [x] Agregações ponderadas por alunos (média simples entre municípios não é o indicador nacional)
+- [x] Evolução temporal do indicador
+- [x] Dataset para a Fase 3, sem vazamento de alvo
 - [ ] Validação cruzada: recalcular a taxa a partir de `alunos` (peso amostral, denominador = alunos avaliados) e comparar com o indicador oficial (diferencial)
 
 ### Monitoramento
-- [ ] Métricas persistidas de todas as etapas (duração, linhas de entrada e saída, status): feito para Bronze, Silver e Qualidade; faltam streaming e Gold
+- [ ] Métricas persistidas de todas as etapas (duração, linhas de entrada e saída, status): feito para Bronze, Silver e Qualidade; streaming e Gold já gravam, falta executar na nuvem
 - [x] Alerta de falha (e-mail, webhook ou política de nuvem)
 - [x] Latência do pipeline medida
 - [x] README responde: em produção, quem descobre que o pipeline quebrou, e em quanto tempo?
@@ -389,11 +519,11 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [x] Teste do passo a passo em um clone limpo (Silver em dry run e sem repetir a ingestão da Bronze, para poupar o limite do sandbox)
 - [ ] Orquestração com dependência, retentativa e agendamento (diferencial)
 - [ ] Infraestrutura como código (diferencial)
-- [ ] Testes automatizados das funções de transformação (diferencial)
+- [x] Testes automatizados das funções de transformação (diferencial)
 - [x] Investigação documentada de uma anomalia nos dados (diferencial): `evidencias/anomalias-fonte.md`
 
 ### Documentação e entrega
-- [ ] Seção de tecnologias e decisões arquiteturais (batch vs streaming, data lake vs warehouse, custo vs performance): falta a comparação com o streaming
+- [x] Seção de tecnologias e decisões arquiteturais (batch vs streaming, data lake vs warehouse, custo vs performance)
 - [x] Seção de monitoramento e FinOps
 - [x] Seção de aplicação em IA (predição, desigualdade educacional, políticas públicas)
 - [ ] Limitações conhecidas consolidadas
@@ -414,4 +544,11 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - O sandbox tem limite de 10 GiB de armazenamento para toda a vida do projeto, e apagar dados não devolve a cota. Cada execução completa da Silver grava cerca de 1,85 GiB.
 - Não há agendador no sandbox: o pipeline e a verificação de saúde rodam quando alguém executa os scripts. O alerta só chega ao grupo se `ALERTA_WEBHOOK_URL` estiver configurado.
 - A estimativa de FinOps usa os preços de 20/12/2026 e ainda não inclui streaming nem Gold.
+- Streaming, Gold e painel ainda não foram executados no BigQuery. Os testes rodam o SQL traduzido num banco local.
+- Os eventos do streaming são simulados: os valores são sorteados e não têm significado educacional.
+- A fila simulada aceita um produtor e um consumidor por vez, porque a sequência é calculada como o maior valor mais um.
+- Cada micro-lote usa um load job por tabela, e o limite é de 1.500 por tabela por dia. Por isso o intervalo padrão é de 20 segundos e o produtor aceita no máximo 500 mensagens por execução.
+- Um evento municipal simulado não recalcula a taxa da UF: ele não traz número de alunos, então não haveria peso.
+- As tabelas do streaming e do Gold também expiram 60 dias após a criação.
+- O painel identifica municípios pelo código IBGE, porque a Silver não tem o nome.
 - Esta lista será ampliada conforme as demais etapas forem implementadas.
