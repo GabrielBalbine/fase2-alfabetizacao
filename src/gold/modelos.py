@@ -59,15 +59,18 @@ def sql_indicador_municipio(g) -> str:
 
 
 def ponderar(chave: str, g) -> str:
-    """Taxa de cada chave = média das taxas municipais ponderada pelos alunos avaliados.
-    A versão com peso amostral fica ao lado, para comparar as duas com a taxa oficial."""
+    """Taxa de cada chave = média das taxas municipais ponderada pelo peso amostral dos alunos
+    (soma de peso_aluno = alunos que cada município representa). Medido em 20/12/2026: reproduz a
+    taxa oficial da UF com diferença média de 0,002 a 0,1 ponto, contra 0,2 a 0,5 da contagem simples
+    de alunos avaliados, que fica ao lado para comparação (evidencias/gold/execucao.md)."""
     return f"""
             SELECT {chave},
+                   ROUND(SUM(IF(taxa_alfabetizacao IS NULL, NULL, peso_amostral)), 1) AS peso_alunos,
+                   ROUND(SAFE_DIVIDE(SUM(taxa_alfabetizacao * peso_amostral),
+                         SUM(IF(taxa_alfabetizacao IS NULL, NULL, peso_amostral))), 2) AS taxa_ponderada,
                    SUM(IF(taxa_alfabetizacao IS NULL, NULL, alunos_avaliados)) AS alunos_avaliados,
                    ROUND(SAFE_DIVIDE(SUM(taxa_alfabetizacao * alunos_avaliados),
-                         SUM(IF(taxa_alfabetizacao IS NULL, NULL, alunos_avaliados))), 2) AS taxa_ponderada,
-                   ROUND(SAFE_DIVIDE(SUM(taxa_alfabetizacao * peso_amostral),
-                         SUM(IF(taxa_alfabetizacao IS NULL, NULL, peso_amostral))), 2) AS taxa_ponderada_peso_amostral,
+                         SUM(IF(taxa_alfabetizacao IS NULL, NULL, alunos_avaliados))), 2) AS taxa_ponderada_alunos_avaliados,
                    ROUND(AVG(taxa_alfabetizacao), 2) AS media_simples_municipios
             FROM {g('indicador_municipio')}
             GROUP BY {chave}"""
@@ -82,7 +85,7 @@ def sql_indicador_uf(g) -> str:
                    COALESCE(i.ano, p.ano) AS ano, COALESCE(i.sigla_uf, p.sigla_uf) AS sigla_uf,
                    COALESCE(i.serie, p.serie) AS serie, COALESCE(i.rede, p.rede) AS rede,
                    i.rede_descricao, i.taxa_alfabetizacao, i.media_portugues,
-                   p.taxa_ponderada, p.alunos_avaliados, p.taxa_ponderada_peso_amostral, p.media_simples_municipios,
+                   p.taxa_ponderada, p.peso_alunos, p.alunos_avaliados, p.taxa_ponderada_alunos_avaliados, p.media_simples_municipios,
                    ROUND(p.taxa_ponderada - i.taxa_alfabetizacao, 2) AS diferenca_ponderada_pp
             FROM {silver('indicador_uf')} i
             FULL JOIN ponderada p ON p.ano = i.ano AND p.sigla_uf = i.sigla_uf

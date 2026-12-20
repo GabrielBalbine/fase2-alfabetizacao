@@ -27,11 +27,11 @@ def meta(nuvem, territorio, ano, rede):
 
 def test_media_ponderada_conferida_a_mao(publicado):
     r = um(publicado, "gold.indicador_uf", "ano = 2024 AND sigla_uf = 'SP' AND rede = '3'")
-    assert r.taxa_ponderada == 70                # (80 x 3 + 40 x 1) / 4
-    assert r.media_simples_municipios == 60      # (80 + 40) / 2: não é o indicador
-    assert r.alunos_avaliados == 4               # os 5 ausentes não contam
-    assert r.taxa_ponderada_peso_amostral == 50  # (80 x 3 + 40 x 9) / 12
-    assert r.diferenca_ponderada_pp == -1        # contra a taxa oficial, 71
+    assert (r.taxa_ponderada, r.peso_alunos) == (50, 12)  # (80 x 3 + 40 x 9) / 12, pelo peso amostral
+    assert r.taxa_ponderada_alunos_avaliados == 70        # (80 x 3 + 40 x 1) / 4
+    assert r.alunos_avaliados == 4                        # os 5 ausentes não contam
+    assert r.media_simples_municipios == 60               # (80 + 40) / 2: não é o indicador
+    assert r.diferenca_ponderada_pp == -21                # contra a taxa oficial, 71
 
 
 def test_rede_composta_soma_estadual_e_municipal(publicado):
@@ -78,6 +78,8 @@ def test_sem_meta_e_sem_resultado_sao_estados_explicitos(publicado):
 def test_brasil_e_ponderado(publicado):
     r = meta(publicado, "BR", 2024, "5")
     assert (r.resultado, r.tipo_resultado, r.situacao) == (82, "ponderado", "atingiu")
+    r = meta(publicado, "BR", 2024, "3")
+    assert (r.resultado, r.situacao) == (50, "sem meta")  # a mesma ponderação, numa rede sem meta nacional
 
 
 @pytest.mark.parametrize("tabela,chave", [
