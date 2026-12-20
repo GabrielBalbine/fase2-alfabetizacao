@@ -1,0 +1,7 @@
+.env
+.venv
+.cache
+.pytest_cache
+.playwright-mcp
+tests
+evidencias
