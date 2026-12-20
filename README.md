@@ -338,6 +338,8 @@ O painel só lê, exceto pelos dois botões do streaming. Cada um mostra primeir
 
 **Modo demonstração, sem internet:** com acesso ao BigQuery, rode `python src/painel/exportar_retrato.py`, que salva um CSV por consulta em `dados/retrato/`. Depois, `scripts/painel.sh --demonstracao` (ou `streamlit run src/painel/app.py -- --demonstracao`) funciona sem rede e sem credencial. O retrato de 20/12/2026 está no repositório (3,1 MB), e os prints do painel com esses dados estão em `evidencias/painel/`.
 
+**Versão pública:** https://fase2-alfabetizacao.vercel.app. É o mesmo painel, sempre no modo demonstração, sem credencial e sem botão que grave (a trava vale no servidor). Roda na Vercel pelo `index.py`, como app ASGI do Streamlit, e é publicado a cada push no `main` do fork ligado à Vercel. Para atualizar os números, exporte um retrato novo e faça o commit de `dados/retrato/`. O guia de uso para o grupo está em [docs/GUIA_DO_PAINEL.md](docs/GUIA_DO_PAINEL.md).
+
 ## Monitoramento
 
 ### Métricas de todas as etapas
@@ -353,6 +355,8 @@ Código em `src/comum/alerta.py`. Quando uma regra bloqueante falha ou a Silver 
 **Sem servidor, com o ntfy.sh:** defina `ALERTA_WEBHOOK_URL=https://ntfy.sh/<tópico>` e `ALERTA_FORMATO=ntfy`. Não exige conta, e o alerta aparece no navegador ou no app do celular. Escolha um nome de tópico com sufixo aleatório e guarde-o só no `.env`, porque o tópico é público para quem souber o nome. Os alertas do streaming e do Gold levam só o tipo do erro, e os da verificação de saúde só a etapa que falhou; o detalhe fica na métrica. O da Silver inclui parte da mensagem de erro. No formato ntfy, o nome do projeto é removido de qualquer mensagem.
 
 Teste de 20/12/2026: uma falha controlada no consumidor gerou o alerta no ntfy (`evidencias/alerta/ntfy-falha-controlada.png`). Nesse primeiro teste, o consumidor rodou no ambiente local de testes. Em seguida, o teste foi repetido no BigQuery, e o alerta também chegou. Para repetir: `python src/streaming/consumidor.py --simular-falha`.
+
+**WhatsApp, opcional:** com `ALERTA_WHATSAPP_TELEFONE` e `ALERTA_WHATSAPP_APIKEY` no `.env`, o alerta também vai para o WhatsApp pelo CallMeBot (gratuito, uso pessoal, só para o número que ativou a apikey). Para ativar, adicione o número do bot que aparece em https://www.callmebot.com/blog/free-api-whatsapp-messages/ e mande a ele "I allow callmebot to send me messages"; ele responde com a apikey. Telefone e apikey ficam só no `.env`. A mensagem vai sem o nome do projeto, e uma falha no envio não interrompe o pipeline.
 
 ### Verificação de saúde
 `python src/monitoramento/saude.py` lê a tabela de métricas e os metadados da fonte e acusa:
