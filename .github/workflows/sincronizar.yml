@@ -3,8 +3,10 @@
 name: Sincroniza com o repositorio do grupo
 
 on:
+  repository_dispatch:
+    types: [main-atualizado]  # enviado pelo workflow avisar-fork.yml do repositório do grupo, a cada push no main
   schedule:
-    - cron: "7,22,37,52 * * * *"  # fora dos minutos cheios, que o GitHub costuma atrasar ou pular
+    - cron: "7,22,37,52 * * * *"  # reserva, caso um aviso se perca; o GitHub costuma atrasar os agendados
   workflow_dispatch:
 
 permissions:
