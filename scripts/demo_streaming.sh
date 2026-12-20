@@ -12,7 +12,10 @@ if [ "${SIM:-0}" != "1" ]; then
   read -r -p "Gravar no BigQuery? [s/N] " RESPOSTA
   [ "$RESPOSTA" = "s" ] || { echo "Cancelado. Nada foi gravado."; exit 0; }
 fi
-echo "== Produtor"
-python src/streaming/produtor.py "${ARGS[@]}"
-echo "== Consumidor (o TOTAL no fim é o resumo)"
-python src/streaming/consumidor.py --tamanho-lote 30 --tempo-limite-s 0 --intervalo-s 5
+echo "== Produtor e consumidor ao mesmo tempo, como num streaming"
+python src/streaming/produtor.py "${ARGS[@]}" --intervalo-publicacao-s 3 &
+PRODUTOR=$!
+sleep 4
+# Para quando passar 10 s sem mensagem nova; o TOTAL no fim é o resumo
+python src/streaming/consumidor.py --tamanho-lote 30 --tempo-limite-s 10 --intervalo-s 2
+wait "$PRODUTOR"
