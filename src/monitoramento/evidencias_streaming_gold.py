@@ -88,8 +88,8 @@ def main():
                   f"GROUP BY nivel, ano, rede, situacao ORDER BY nivel, ano, rede, situacao")),
         ("Qual ponderação reproduz melhor a taxa oficial da UF (diferença média absoluta, em pontos)",
          consulta(f"SELECT ano, rede, COUNT(*) AS ufs, "
-                  f"ROUND(AVG(ABS(taxa_ponderada - taxa_alfabetizacao)), 3) AS alunos_avaliados, "
-                  f"ROUND(AVG(ABS(taxa_ponderada_peso_amostral - taxa_alfabetizacao)), 3) AS peso_amostral, "
+                  f"ROUND(AVG(ABS(taxa_ponderada - taxa_alfabetizacao)), 3) AS peso_amostral, "
+                  f"ROUND(AVG(ABS(taxa_ponderada_alunos_avaliados - taxa_alfabetizacao)), 3) AS alunos_avaliados, "
                   f"ROUND(AVG(ABS(media_simples_municipios - taxa_alfabetizacao)), 3) AS media_simples "
                   f"FROM {gold('indicador_uf')} WHERE taxa_alfabetizacao IS NOT NULL AND taxa_ponderada IS NOT NULL "
                   f"GROUP BY ano, rede ORDER BY ano, rede")),
