@@ -1,0 +1,131 @@
+import json
+import random
+import threading
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+from comum import alerta
+from comum.config import nova_metrica, registrar_metrica
+from gold import gold
+from painel import dados, exportar_retrato
+from streaming import consumidor, produtor, tabelas
+from streaming.fila import FilaBigQuery
+from streaming.referencias import carregar
+
+APP = str(Path(__file__).resolve().parents[1] / "src" / "painel" / "app.py")
+
+
+@pytest.fixture
+def retrato(nuvem, tmp_path, monkeypatch):
+    """Roda o pipeline inteiro no BigQuery local e exporta o retrato que o painel lê."""
+    st.cache_data.clear()  # o cache é do processo, e cada teste tem seus dados
+    for m in (dados, exportar_retrato):
+        monkeypatch.setattr(m, "RETRATO", tmp_path / "retrato")
+    gold.executar("run-gold")
+    tabelas.preparar()
+    refs, fila = carregar(str(tmp_path / "refs.json")), FilaBigQuery()
+    eventos = list(produtor.gerar(refs, 80, 0.2, 0.2, random.Random(5)))
+    produtor.produzir(fila, eventos, 10_000, 5, random.Random(5))
+    while consumidor.processar_lote(fila, refs, 30, 0):
+        pass
+    exportar_retrato.exportar()
+    return nuvem
+
+
+@pytest.mark.parametrize("origem", ["oficial", "simulado", "ambos"])
+def test_painel_offline_nas_tres_paginas(retrato, origem):
+    app = AppTest.from_file(APP, default_timeout=60).run()
+    app.sidebar.toggle[0].set_value(True).run()
+    assert not app.exception and app.metric[0].value == "80"
+    app.sidebar.radio[0].set_value("Saúde do pipeline").run()
+    assert not app.exception and app.success
+    app.sidebar.radio[0].set_value("Indicadores (Gold)").run()
+    app.selectbox[0].set_value(origem).run()
+    assert not app.exception and bool(app.warning) == (origem != "oficial")
+    app.selectbox[3].set_value("SP").run()
+    assert not app.exception
+
+
+def test_painel_mostra_a_falha(retrato):
+    with pytest.raises(RuntimeError):
+        consumidor.processar_lote(FilaBigQuery(), None, 10, 0, simular_falha=True)
+    exportar_retrato.exportar()
+    st.cache_data.clear()
+    app = AppTest.from_file(APP, default_timeout=60).run()
+    app.sidebar.toggle[0].set_value(True).run()
+    app.sidebar.radio[0].set_value("Saúde do pipeline").run()
+    assert "falha controlada" in app.error[0].value
+
+
+def test_saude_acusa_falha_do_gold_e_nao_exige_streaming(nuvem, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from google.api_core.exceptions import NotFound
+    from monitoramento import saude
+    antiga = datetime.now(timezone.utc) - timedelta(days=400)
+
+    class Metadados:
+        query = staticmethod(nuvem.query)
+        get_table = staticmethod(lambda t: SimpleNamespace(modified=antiga, expires=None))
+
+        @staticmethod
+        def list_tables(ds):
+            if ds.endswith((".gold", ".streaming")):
+                raise NotFound(ds)
+            return ["t"]
+
+    alertas = []
+    monkeypatch.setattr(saude, "client", Metadados)
+    monkeypatch.setattr(saude, "enviar_alerta", alertas.append)
+    for etapa in saude.ETAPAS:
+        for tabela in saude.TABELAS_FONTE:
+            registrar_metrica({**nova_metrica("r", etapa, tabela), "status": "SUCESSO"})
+    assert saude.main() == 0 and "dataset ainda não criado" in capsys.readouterr().out
+    registrar_metrica({**nova_metrica("r", "gold", "indicador_uf"), "erro": "quebrou"})
+    assert saude.main() == 1 and "a última execução de gold" in alertas[0]
+
+
+@pytest.mark.parametrize("formato", ["ntfy", "json"])
+def test_formato_do_alerta(monkeypatch, formato):
+    recebidos = []
+
+    class Webhook(BaseHTTPRequestHandler):
+        def do_POST(self):
+            corpo = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            recebidos.append((self.headers["Title"], corpo))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    servidor = HTTPServer(("127.0.0.1", 0), Webhook)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    monkeypatch.setenv("ALERTA_WEBHOOK_URL", f"http://127.0.0.1:{servidor.server_port}")
+    monkeypatch.setenv("ALERTA_FORMATO", formato)
+    assert alerta.enviar_alerta("Falha na ingestão")
+    servidor.shutdown()
+    titulo, corpo = recebidos[0]
+    if formato == "ntfy":
+        assert titulo and corpo == "Falha na ingestão"
+    else:
+        assert titulo is None and json.loads(corpo) == {"content": "Falha na ingestão", "text": "Falha na ingestão"}
+
+
+def test_evidencias_sem_o_nome_do_projeto(retrato, tmp_path, monkeypatch):
+    from monitoramento import evidencias_streaming_gold as ev
+    monkeypatch.setattr(ev, "client", retrato)
+    monkeypatch.setattr(ev, "PASTA", tmp_path)
+    monkeypatch.setattr(ev, "consulta", lambda sql: ev.tabela_md([vars(x) for x in retrato.query(sql).result()]))
+    monkeypatch.setattr(ev, "inventario", lambda ds: "")
+    with pytest.raises(RuntimeError):
+        consumidor.processar_lote(FilaBigQuery(), None, 10, 0, simular_falha=True)
+    ev.main()
+    streaming, gold_md = ((tmp_path / p / "execucao.md").read_text(encoding="utf-8") for p in ("streaming", "gold"))
+    assert "falha controlada" in streaming and "municipio_inexistente" in streaming
+    assert "sem meta" in gold_md and "projeto-teste" not in streaming + gold_md
+    assert ev.celula("projeto-teste|x") == "<projeto>\\|x"
