@@ -4,7 +4,7 @@ name: Sincroniza com o repositorio do grupo
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"  # fora dos minutos cheios, que o GitHub costuma atrasar ou pular
   workflow_dispatch:
 
 permissions:
