@@ -9,7 +9,7 @@ Pipeline de dados (batch + streaming) em nuvem, na Arquitetura Medalhão (Bronze
 - Gerferson André Silva Costa 
 - Giulliano Alves Souza Machado 
 
-> **Status em 20/12/2026:** ingestão batch, camada Bronze, camada Silver e qualidade de dados implementadas e executadas no BigQuery. As demais etapas estão listadas como pendentes no [checklist](#checklist-de-pendências). Este README só descreve como implementado o que existe no repositório.
+> **Status em 20/12/2026:** ingestão batch, camada Bronze, camada Silver, qualidade de dados, monitoramento e FinOps implementados e executados no BigQuery. As demais etapas estão listadas como pendentes no [checklist](#checklist-de-pendências). Este README só descreve como implementado o que existe no repositório.
 
 ## Sumário
 1. [Contexto do desafio](#contexto-do-desafio)
@@ -19,9 +19,13 @@ Pipeline de dados (batch + streaming) em nuvem, na Arquitetura Medalhão (Bronze
 5. [Ingestão batch e camada Bronze](#ingestão-batch-e-camada-bronze)
 6. [Camada Silver](#camada-silver)
 7. [Qualidade de dados](#qualidade-de-dados)
-8. [Como executar](#como-executar)
-9. [Checklist de pendências](#checklist-de-pendências)
-10. [Limitações conhecidas](#limitações-conhecidas)
+8. [Monitoramento](#monitoramento)
+9. [FinOps](#finops)
+10. [Decisões arquiteturais](#decisões-arquiteturais)
+11. [Aplicação em IA](#aplicação-em-ia)
+12. [Como executar](#como-executar)
+13. [Checklist de pendências](#checklist-de-pendências)
+14. [Limitações conhecidas](#limitações-conhecidas)
 
 ## Contexto do desafio
 
@@ -65,7 +69,7 @@ Evidência: `evidencias/tamanho-tabelas-fonte.png` e `evidencias/explorando-tabe
 
 Fluxo geral: fontes (BigQuery da Base dos Dados e eventos simulados) -> Bronze (bruto) -> Silver (limpo e integrado, com validações de qualidade) -> Gold (indicadores, meta vs resultado, evolução temporal e dataset para a Fase 3), com monitoramento e controle de custos atravessando as etapas.
 
-**Implementado até agora:** fonte (batch) -> Bronze -> Silver (staging -> regras de qualidade -> publicação), no BigQuery. As demais etapas ainda não existem no repositório.
+**Implementado até agora:** fonte (batch) -> Bronze -> Silver (staging -> regras de qualidade -> publicação), no BigQuery, com métricas de todas essas etapas, alerta de falha e verificação de saúde. As demais etapas ainda não existem no repositório.
 
 **Diagrama da arquitetura:** pendente. Será incluído quando refletir o que foi implementado.
 
@@ -81,6 +85,8 @@ Fluxo geral: fontes (BigQuery da Base dos Dados e eventos simulados) -> Bronze (
 - **Exploração da fonte** (esquema, dicionário, nulos, faixas, chaves e JOINs) para desenhar a Silver e as regras: `evidencias/exploracao-fonte.md`.
 - **Silver** com as 6 entidades tratadas, códigos traduzidos pelo dicionário, chaves normalizadas e metas em formato longo, publicada só depois da validação.
 - **Qualidade de dados** com 60 regras (bloqueantes, informativas e medidas), taxa de correspondência dos JOINs, resultado persistido e uma execução com falha demonstrada.
+- **Monitoramento** com alerta de falha por webhook, verificação de saúde do pipeline (falhas, fonte mais nova que a Bronze, expiração de tabelas) e latência medida.
+- **FinOps** com custo projetado a partir de quantidades medidas e preços oficiais, incluindo o limite de armazenamento do sandbox: `evidencias/finops-estimativa.md`.
 - **Anomalias da fonte investigadas e documentadas** (a tabela `uf` perdeu 2023 e 2024 na fonte; a linha de base das metas de 2023 diverge do indicador em 186 municípios): `evidencias/anomalias-fonte.md`.
 
 ## Ingestão batch e camada Bronze
@@ -91,7 +97,7 @@ Ingestão batch das 6 tabelas obrigatórias (`alunos`, `municipio`, `uf`, `meta_
 ### Acesso à fonte: BigQuery direto
 **Por que:** as tabelas já existem nativamente no BigQuery. Lê-las direto evita baixar e reenviar arquivos, e cada execução lê o estado atual da fonte. O dataset de destino fica na mesma localização da fonte (US), o que é necessário para a consulta funcionar.
 
-**Custo (quantidades medidas em 22/11/2026):** uma execução completa processou cerca de 271,5 milhões de bytes (aproximadamente 259 MiB), medidos por dry run e confirmados nos jobs. Como origem e destino estão na mesma nuvem e localização, não houve transferência entre nuvens nem entre regiões. O ambiente é o sandbox do BigQuery (sem faturamento), então o custo desta execução foi zero; a projeção de custo do mesmo desenho em produção será apresentada na seção de FinOps.
+**Custo (quantidades medidas em 22/11/2026):** uma execução completa processou cerca de 271,5 milhões de bytes (aproximadamente 259 MiB), medidos por dry run e confirmados nos jobs. Como origem e destino estão na mesma nuvem e localização, não houve transferência entre nuvens nem entre regiões. O ambiente é o sandbox do BigQuery (sem faturamento), então o custo desta execução foi zero; a projeção de custo do mesmo desenho em produção está na seção [FinOps](#finops).
 
 **Quando a fonte for atualizada:** cada execução lê a versão atual da fonte e acrescenta uma cópia completa com um novo `_ingestion_id`; as versões anteriores continuam na Bronze. Consequência: linhas que não mudaram se repetem entre execuções, então a camada Silver deve usar a ingestão mais recente de cada tabela. Ainda não há detecção de mudanças incremental.
 
@@ -119,7 +125,7 @@ Cada tabela ingerida gera uma linha na tabela `bronze.metricas_execucao` (BigQue
 
 Observação: `duracao_s` inclui as consultas de contagem e a gravação da própria métrica, então nas tabelas pequenas ela é dominada por esse custo fixo (cerca de 5 s), e não pela cópia dos dados.
 
-O formato final da tabela será alinhado com o restante do pipeline. **Não implementado nesta etapa:** alerta de falha (e-mail, webhook ou política de nuvem).
+O formato final da tabela será alinhado com o restante do pipeline. O alerta de falha e a verificação de saúde estão na seção [Monitoramento](#monitoramento).
 
 ## Camada Silver
 
@@ -199,20 +205,117 @@ Medidas: 148 municípios com indicador da rede municipal e sem meta, e nenhum re
 ### Demonstração de uma execução falhando
 `python src/silver/silver.py --simular-falha` injeta a cópia de uma linha no staging do indicador municipal. Na execução `02e82dd1`, as regras bloqueantes `contagem_indicador_municipio` e `chave_unica_indicador_municipio` falharam, a publicação foi interrompida e o processo terminou com erro. As tabelas publicadas continuaram com a execução `7583c239`, conferido pelo `_silver_run_id`. A etapa `qualidade` foi registrada com status `FALHA` em `metricas_execucao`, com o nome das regras. Log: `evidencias/qualidade-execucao-com-falha.txt`.
 
+## Monitoramento
+
+### Métricas de todas as etapas
+Bronze, Silver e Qualidade gravam na mesma `bronze.metricas_execucao`, no mesmo formato, com as etapas `bronze`, `silver_staging`, `qualidade` e `silver`. As etapas de streaming e Gold devem gravar na mesma tabela.
+
+### Alerta de falha
+Código em `src/comum/alerta.py`. Quando uma regra bloqueante falha ou a Silver termina com erro, o pipeline envia uma mensagem para o webhook configurado em `ALERTA_WEBHOOK_URL` no `.env` (Discord, Slack, Google Chat e Teams aceitam webhooks). Exemplo de mensagem: "a Silver NÃO foi publicada (run ...). Regras bloqueantes com falha: ...". O endereço do webhook fica só no `.env`, nunca no código. Sem webhook configurado, o alerta aparece no terminal e o fluxo segue igual. Se o webhook estiver fora do ar, o pipeline não quebra por causa disso.
+
+`python src/monitoramento/testar_alerta.py` testa o alerta com um webhook falso local, sem canal real e sem gravar nada no BigQuery: a mensagem chegou em poucos milissegundos, e com uma regra bloqueante falhando a Silver não publicou e disparou o alerta. Log: `evidencias/monitoramento-teste-alerta.txt`.
+
+### Verificação de saúde
+`python src/monitoramento/saude.py` lê a tabela de métricas e os metadados da fonte e acusa:
+1. etapa cuja última execução falhou;
+2. fonte modificada depois da última ingestão da Bronze (Bronze desatualizada);
+3. Bronze com ingestão mais nova que a última publicação da Silver (Silver desatualizada);
+4. tabela que expira em menos de 15 dias (no sandbox, as tabelas expiram 60 dias após a criação).
+
+Se encontrar problema, envia o alerta e termina com erro. Faz uma única consulta por verificação (o BigQuery cobra no mínimo 10 MB por consulta); o resto são metadados, que não cobram.
+
+Na verificação de 20/12/2026 (`evidencias/monitoramento-saude.txt`), ela encontrou 4 problemas reais:
+- a última execução da qualidade falhou, porque foi a demonstração de falha `02e82dd1`;
+- `alunos`, `municipio` e `uf` foram modificadas na fonte em 07/12/2026, depois da ingestão da Bronze de 22/11/2026.
+
+### Latência medida
+Medida na tabela de métricas, com a última ingestão da Bronze e a execução `7583c239` da Silver:
+
+| Etapa | Duração |
+|---|---|
+| Ingestão da Bronze (7 tabelas) | 66 s |
+| Construção da Silver (staging) | 45 s |
+| Regras de qualidade (60 consultas) | 72 s |
+| Publicação da Silver | 31 s |
+| **Pipeline completo** | **cerca de 3,6 min** |
+
+O atraso dos dados é bem maior que o tempo de execução: a fonte mudou em 07/12/2026 e, em 20/12/2026, a Bronze ainda era de 22/11/2026. Hoje é isso que limita o frescor da Silver, e é o que a verificação de saúde passa a acusar.
+
+### Em produção, quem descobre que o pipeline quebrou, e em quanto tempo?
+- **Falha na Silver ou na qualidade:** o alerta sai assim que a regra falha, no fim da execução (cerca de 2 minutos depois do início), e chega ao canal do grupo em segundos. Nada é publicado.
+- **Falha em outra etapa, execução que não aconteceu ou fonte nova não ingerida:** a verificação de saúde, agendada de hora em hora, acusa em até 1 hora e envia o alerta para o mesmo canal.
+- **Quem recebe:** o canal do grupo configurado no webhook. O dono da etapa que falhou (Bronze, Silver ou Gold) faz a correção.
+- **Hoje, no sandbox:** não há agendador. A verificação e o pipeline rodam quando alguém executa os scripts, então a detecção depende disso. Em produção, o agendamento poderia ser feito com Cloud Scheduler e Cloud Run Jobs, ou com um orquestrador (diferencial ainda não implementado).
+
+## FinOps
+
+Código em `src/monitoramento/finops.py`, que lê as métricas, os metadados dos jobs e o tamanho das tabelas e gera `evidencias/finops-estimativa.md`. Preços da página oficial do BigQuery, consultados em 20/12/2026 (região US).
+
+### Quantidades medidas e custo projetado
+| Serviço | Unidade | Quantidade medida | Preço unitário | Custo mensal projetado (execução diária) |
+|---|---|---|---|---|
+| Consulta sob demanda | TiB processado | 2,34 GiB faturados por execução completa, mais 7,0 GiB por mês da verificação de saúde de hora em hora | US$ 6,25 (1 TiB grátis por mês) | US$ 0,00 com a faixa gratuita (77,2 GiB por mês); US$ 0,47 sem ela |
+| Armazenamento lógico ativo | GiB por mês | Bronze 0,613 GiB, que cresce 0,613 GiB a cada ingestão; Silver 1,848 GiB, com o staging | US$ 0,0230 (10 GiB grátis por mês) | US$ 4,90 no 12º mês (223,2 GiB) |
+| Carga em lote | - | métricas e resultados de qualidade | sem custo | US$ 0,00 |
+| Cópia de tabela (publicação da Silver) | - | 0 bytes processados | - | US$ 0,00 |
+
+- O ambiente é o **sandbox** do BigQuery, sem faturamento: o custo real até aqui foi zero. A tabela acima projeta o mesmo desenho num projeto com faturamento.
+- O processamento é pequeno. O que cresce é o armazenamento da Bronze, porque cada ingestão acrescenta uma cópia inteira da fonte. Como o indicador é anual e a fonte muda poucas vezes por ano, ingerir só quando a fonte mudar mantém o armazenamento perto de 9,8 GiB em 12 meses, dentro da faixa gratuita. A verificação de saúde já detecta a mudança pelos metadados da fonte.
+- As 60 regras de qualidade faturam 1.561 MiB para 918 MiB processados, por causa do mínimo de 10 MB por consulta e por tabela. Juntar regras da mesma tabela em menos consultas reduziria isso.
+- A estimativa não inclui streaming nem Gold, que ainda não existem no repositório.
+
+### Limite de armazenamento do sandbox
+No sandbox, o armazenamento tem limite de **10 GiB para toda a vida do projeto**, e apagar dados não devolve a cota ([documentação](https://cloud.google.com/bigquery/docs/sandbox)). Hoje há 2,46 GiB armazenados. Numa estimativa conservadora, que supõe que toda gravação conta, já foram usados cerca de 3,38 GiB. Cada execução completa da Silver grava cerca de 1,85 GiB, e a reingestão com 2025 vai gravar mais. Por isso, os testes de reprodutibilidade usam dry run, que não grava nada.
+
+### Boas práticas aplicadas
+- `alunos`, a maior tabela, é particionada por ano e agrupada por `sigla_uf` e `id_municipio` na Silver.
+- A publicação da Silver é uma cópia de tabela (0 bytes processados), não uma nova consulta.
+- Dry run antes de executar (`silver.py --dry-run` e `explorar_fonte.py --dry-run`) e trava de bytes por consulta na exploração.
+- A fonte e o projeto ficam na mesma localização (US), sem transferência entre regiões.
+- O armazenamento é colunar (nativo do BigQuery), então cada consulta lê só as colunas que usa.
+- O monitoramento lê metadados, que não cobram, e faz uma única consulta por verificação.
+
+## Decisões arquiteturais
+
+### Data warehouse em todas as camadas
+As três camadas ficam no BigQuery, como tabelas, sem data lake em arquivos.
+- **A favor:** a fonte já está no BigQuery. Isso evita exportar e reenviar arquivos, permite trabalhar em SQL nas três camadas e cobra por bytes lidos, com armazenamento colunar.
+- **Contra:** dependência de um único fornecedor e os limites do sandbox (60 dias de expiração, sem DML, sem streaming e 10 GiB de armazenamento para toda a vida do projeto).
+- **Num volume maior:** a Bronze poderia ir para arquivos colunares (Parquet) no Cloud Storage, que custam menos para guardar histórico.
+
+### Custo vs performance
+- **Consulta sob demanda, sem reserva de capacidade:** com cerca de 2,3 GiB por execução, reservar capacidade custaria mais que o uso.
+- **Silver reconstruída inteira a cada execução, sem processamento incremental:** com 430 MiB lidos por execução, é mais simples e barato do que manter a lógica incremental. Isso deve ser revisto se o volume crescer.
+- **Staging seguido de cópia:** dobra o armazenamento da Silver (0,92 GiB a mais), mas garante que nada seja publicado sem passar pelas regras bloqueantes.
+- **Partição e agrupamento só onde o volume justifica:** na tabela `alunos`. As outras tabelas têm poucas dezenas de milhares de linhas.
+
+### Batch para os dados oficiais
+O indicador é anual, e a fonte foi modificada poucas vezes em 2026. Por isso a ingestão dos dados oficiais é em lote, e a recomendação é rodar quando a fonte muda, e não num intervalo fixo. A comparação com o streaming (latência, frequência e garantias) entra junto com a parte de streaming.
+
+## Aplicação em IA
+
+As camadas Silver e Gold servem de base para três usos. As análises abaixo mostram associações nos dados, não relações de causa e efeito.
+
+- **Predição (Fase 3).** Um modelo pode estimar a chance de um município atingir a meta do ano seguinte, com variáveis dos anos anteriores: taxa de alfabetização, distribuição dos alunos por nível de proficiência, participação na avaliação e rede de ensino. Para evitar vazamento de alvo, as variáveis só podem usar dados anteriores ao ano previsto, e a separação entre treino e teste deve ser por ano. A Silver tem hoje 2023 e 2024 (2025 depende da nova ingestão da Bronze), então o histórico ainda é curto para um modelo temporal robusto.
+- **Desigualdade educacional.** Comparar UFs, municípios e redes com agregações ponderadas pelo número de alunos (a média simples entre municípios não é o indicador nacional) e olhar a distribuição por nível de proficiência, não só a taxa de alfabetizados.
+- **Políticas públicas.** Identificar municípios distantes da trajetória da meta e acompanhar a evolução ano a ano, para apoiar a priorização de ações. O dado indica onde olhar, não explica por que o resultado está abaixo.
+
 ## Como executar
 
 1. Clonar o repositório e criar um ambiente virtual: `python -m venv .venv`.
 2. Instalar as dependências: `pip install -r requirements.txt`.
-3. Copiar `.env.example` para `.env` e preencher `GCP_PROJECT_ID`, `BQ_LOCATION`, `BRONZE_DATASET` e `SILVER_DATASET`.
+3. Copiar `.env.example` para `.env` e preencher `GCP_PROJECT_ID`, `BQ_LOCATION`, `BRONZE_DATASET` e `SILVER_DATASET`. `ALERTA_WEBHOOK_URL` é opcional: com ele, os alertas vão para o canal do grupo.
 4. Autenticar: `gcloud auth application-default login`.
 5. Criar o dataset `bronze` no BigQuery, na mesma localização da fonte (US).
 6. Rodar: `python src/ingestao/ingestao_bronze.py` (todas as tabelas) ou, por exemplo, `python src/ingestao/ingestao_bronze.py uf dicionario` (só algumas).
 7. (Opcional) Explorar a fonte: `python src/exploracao/explorar_fonte.py --dry-run` estima os bytes sem executar; sem o `--dry-run`, executa e gera `evidencias/exploracao-fonte.md`.
-8. Rodar a Silver: `python src/silver/silver.py`. O script cria o dataset `silver` se ele não existir, constrói o staging, valida e publica.
+8. Rodar a Silver: `python src/silver/silver.py`. O script cria o dataset `silver` se ele não existir, constrói o staging, valida e publica. Para só conferir o SQL e estimar os bytes, sem gravar nada: `python src/silver/silver.py --dry-run`.
 9. Validar sem reconstruir: `python src/qualidade/validar.py` (staging) ou `python src/qualidade/validar.py --final` (tabelas publicadas).
 10. Demonstrar a falha: `python src/silver/silver.py --simular-falha`.
+11. Verificar a saúde do pipeline: `python src/monitoramento/saude.py`. Testar o alerta sem canal real: `python src/monitoramento/testar_alerta.py`.
+12. Gerar a estimativa de custo: `python src/monitoramento/finops.py`.
 
-Passo a passo ainda não testado em um clone limpo (ver checklist).
+No sandbox, cada execução completa da Silver grava cerca de 1,85 GiB do limite vitalício de 10 GiB (ver [FinOps](#finops)). Para conferir sem gravar, use o `--dry-run`.
 
 ## Checklist de pendências
 
@@ -266,15 +369,15 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [ ] Validação cruzada: recalcular a taxa a partir de `alunos` (peso amostral, denominador = alunos avaliados) e comparar com o indicador oficial (diferencial)
 
 ### Monitoramento
-- [ ] Métricas persistidas de todas as etapas (duração, linhas de entrada e saída, status)
-- [ ] Alerta de falha (e-mail, webhook ou política de nuvem)
-- [ ] Latência do pipeline medida
-- [ ] README responde: em produção, quem descobre que o pipeline quebrou, e em quanto tempo?
+- [ ] Métricas persistidas de todas as etapas (duração, linhas de entrada e saída, status): feito para Bronze, Silver e Qualidade; faltam streaming e Gold
+- [x] Alerta de falha (e-mail, webhook ou política de nuvem)
+- [x] Latência do pipeline medida
+- [x] README responde: em produção, quem descobre que o pipeline quebrou, e em quanto tempo?
 
 ### FinOps
-- [ ] Tabela de estimativa (serviço, unidade, quantidade medida, preço unitário, custo mensal projetado)
-- [ ] Se o ambiente for sandbox, informar isso e projetar o custo do mesmo desenho em produção
-- [ ] Boas práticas aplicadas e descritas (seleção de colunas, partição, formato colunar)
+- [x] Tabela de estimativa (serviço, unidade, quantidade medida, preço unitário, custo mensal projetado): falta incluir streaming e Gold quando existirem
+- [x] Se o ambiente for sandbox, informar isso e projetar o custo do mesmo desenho em produção
+- [x] Boas práticas aplicadas e descritas (seleção de colunas, partição, formato colunar)
 
 ### Cloud, reprodutibilidade e repositório
 - [x] Bronze executada na nuvem com evidências
@@ -286,9 +389,9 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [x] Investigação documentada de uma anomalia nos dados (diferencial): `evidencias/anomalias-fonte.md`
 
 ### Documentação e entrega
-- [ ] Seção de tecnologias e decisões arquiteturais (batch vs streaming, data lake vs warehouse, custo vs performance)
-- [ ] Seção de monitoramento e FinOps
-- [ ] Seção de aplicação em IA (predição, desigualdade educacional, políticas públicas)
+- [ ] Seção de tecnologias e decisões arquiteturais (batch vs streaming, data lake vs warehouse, custo vs performance): falta a comparação com o streaming
+- [x] Seção de monitoramento e FinOps
+- [x] Seção de aplicação em IA (predição, desigualdade educacional, políticas públicas)
 - [ ] Limitações conhecidas consolidadas
 - [ ] Vídeo executivo de até 5 minutos, com link neste README
 
@@ -304,4 +407,7 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - A Silver é reconstruída inteira a cada execução, sem processamento incremental. No volume atual a construção processa cerca de 430 MiB.
 - Os limiares dos JOINs foram definidos com os dados de 20/12/2026 e devem ser revistos se a fonte mudar.
 - A validação cruzada do microdado contra o indicador oficial (diferencial) ainda não foi feita.
+- O sandbox tem limite de 10 GiB de armazenamento para toda a vida do projeto, e apagar dados não devolve a cota. Cada execução completa da Silver grava cerca de 1,85 GiB.
+- Não há agendador no sandbox: o pipeline e a verificação de saúde rodam quando alguém executa os scripts. O alerta só chega ao grupo se `ALERTA_WEBHOOK_URL` estiver configurado.
+- A estimativa de FinOps usa os preços de 20/12/2026 e ainda não inclui streaming nem Gold.
 - Esta lista será ampliada conforme as demais etapas forem implementadas.

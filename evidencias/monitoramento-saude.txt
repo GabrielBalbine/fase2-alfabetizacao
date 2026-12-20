@@ -1,0 +1,34 @@
+Saúde do pipeline em 20/12/2026 15:16 (horário de Brasília)
+
+Última execução de cada etapa
+  bronze          b09591c2  22/11/2026 13:46  SUCESSO  66 s
+  silver_staging  02e82dd1  20/12/2026 14:35  SUCESSO  40 s
+  qualidade       02e82dd1  20/12/2026 14:36  FALHA    69 s
+  silver          7583c239  20/12/2026 14:34  SUCESSO  31 s
+
+Latência (última ingestão da Bronze e última execução que publicou a Silver)
+  bronze 66 s | silver_staging 45 s | qualidade 72 s | silver 31 s
+  Pipeline completo (soma das etapas): 3.6 min
+  Idade da Bronze: 28.1 dias
+  Idade da Silver publicada: 0.7 horas
+
+Fonte x Bronze (data de modificação da tabela na fonte)
+  alunos                         fonte 07/12/2026 21:52 | Bronze 22/11/2026 13:45 | DESATUALIZADA
+  dicionario                     fonte 14/01/2026 11:25 | Bronze 22/11/2026 13:46 | ok
+  meta_alfabetizacao_brasil      fonte 24/03/2026 11:32 | Bronze 22/11/2026 13:45 | ok
+  meta_alfabetizacao_municipio   fonte 14/01/2026 11:24 | Bronze 22/11/2026 13:45 | ok
+  meta_alfabetizacao_uf          fonte 24/03/2026 11:32 | Bronze 22/11/2026 13:45 | ok
+  municipio                      fonte 07/12/2026 22:04 | Bronze 22/11/2026 13:45 | DESATUALIZADA
+  uf                             fonte 07/12/2026 22:14 | Bronze 22/11/2026 13:45 | DESATUALIZADA
+
+Expiração das tabelas (alerta com menos de 15 dias)
+  bronze  primeira a expirar: uf em 21/01/2027 13:26 (32 dias)
+  silver  primeira a expirar: stg_alunos em 18/02/2027 14:31 (60 dias)
+
+Problemas encontrados: 4
+  - a última execução de qualidade (02e82dd1, 20/12/2026 14:36) falhou: bloqueantes com falha: contagem_indicador_municipio, chave_unica_indicador_municipio
+  - a fonte alunos mudou em 07/12/2026 21:52, depois da última ingestão da Bronze (22/11/2026 13:45)
+  - a fonte municipio mudou em 07/12/2026 22:04, depois da última ingestão da Bronze (22/11/2026 13:45)
+  - a fonte uf mudou em 07/12/2026 22:14, depois da última ingestão da Bronze (22/11/2026 13:45)
+[ALERTA] Pipeline de alfabetização, verificação de saúde: a última execução de qualidade (02e82dd1, 20/12/2026 14:36) falhou: bloqueantes com falha: contagem_indicador_municipio, chave_unica_indicador_municipio; a fonte alunos mudou em 07/12/2026 21:52, depois da última ingestão da Bronze (22/11/2026 13:45); a fonte municipio mudou em 07/12/2026 22:04, depois da última ingestão da Bronze (22/11/2026 13:45); a fonte uf mudou em 07/12/2026 22:14, depois da última ingestão da Bronze (22/11/2026 13:45)
+[ALERTA] não enviado: ALERTA_WEBHOOK_URL não está configurado no .env

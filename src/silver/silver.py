@@ -7,6 +7,9 @@ publicadas continuam como estavam e o processo termina com erro.
 Uso:
     python src/silver/silver.py                   # execução normal
     python src/silver/silver.py --simular-falha   # injeta uma linha duplicada para demonstrar o bloqueio
+    python src/silver/silver.py --dry-run         # só confere o SQL e estima os bytes, sem gravar nada
+
+Em caso de falha (regra bloqueante ou erro), envia alerta pelo webhook do .env (src/comum/alerta.py).
 """
 import sys
 import uuid
@@ -19,9 +22,11 @@ from comum.config import (  # noqa: E402
     ANOS_META, DATASET_SILVER, LOCAL, PREFIXO_STAGING, PROJETO, TABELAS,
     bronze, client, ingestoes_validas, nova_metrica, registrar_metrica, ultima_ingestao,
 )
+from comum.alerta import enviar_alerta  # noqa: E402
 from qualidade.validar import validar  # noqa: E402
 
 SIMULAR_FALHA = "--simular-falha" in sys.argv
+DRY_RUN = "--dry-run" in sys.argv
 
 # Código IBGE da UF = 2 primeiros dígitos do código do município (tabela oficial do IBGE)
 UF_IBGE = {
@@ -223,9 +228,7 @@ def promover(nome: str, run_id: str):
         registrar_metrica(metrica)
 
 
-if __name__ == "__main__":
-    run_id = str(uuid.uuid4())
-    print("run_id:", run_id)
+def executar(run_id: str):
     dataset = bigquery.Dataset(f"{PROJETO}.{DATASET_SILVER}")
     dataset.location = LOCAL
     client.create_dataset(dataset, exists_ok=True)
@@ -237,9 +240,40 @@ if __name__ == "__main__":
             print(f"[{nome}] SIMULAÇÃO DE FALHA: uma linha duplicada foi injetada no staging")
         construir(nome, sql, run_id)
 
-    if not validar(run_id, PREFIXO_STAGING):
+    falhas = validar(run_id, PREFIXO_STAGING)
+    if falhas:
+        enviar_alerta(f"Pipeline de alfabetização: a Silver NÃO foi publicada (run {run_id[:8]}). "
+                      f"Regras bloqueantes com falha: {', '.join(falhas)}. "
+                      f"As tabelas publicadas continuam com a execução anterior.")
         sys.exit("Regra bloqueante falhou: a Silver NÃO foi publicada (as tabelas silver.* continuam como estavam).")
 
     for nome in CONSTRUTORES:
         promover(nome, run_id)
     print("Silver publicada.")
+
+
+def estimar():
+    """Dry run: o BigQuery valida o SQL e informa os bytes que seriam processados. Não grava nada e não cobra."""
+    total = 0
+    for nome, construtor in CONSTRUTORES.items():
+        cfg = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False)
+        job = client.query(construtor("dry-run"), job_config=cfg)
+        total += job.total_bytes_processed
+        print(f"[{nome}] SQL válido | estimativa: {job.total_bytes_processed / 2**20:,.1f} MiB")
+    print(f"Total estimado da construção: {total / 2**20:,.1f} MiB (nada foi gravado)")
+
+
+if __name__ == "__main__":
+    if DRY_RUN:
+        estimar()
+        sys.exit(0)
+    run_id = str(uuid.uuid4())
+    print("run_id:", run_id)
+    try:
+        executar(run_id)
+    except SystemExit:
+        raise
+    except Exception as e:
+        enviar_alerta(f"Pipeline de alfabetização: a Silver falhou com erro (run {run_id[:8]}): "
+                      f"{type(e).__name__}: {str(e)[:300]}")
+        raise
