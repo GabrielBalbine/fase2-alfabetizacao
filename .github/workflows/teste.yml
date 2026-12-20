@@ -1,0 +1,16 @@
+name: teste-vercel
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          R=repos/${{ github.repository }}
+          SHA=$(gh api $R/git/ref/heads/main -q .object.sha)
+          TREE=$(gh api $R/git/commits/$SHA -q .tree.sha)
+          NEW=$(gh api -X POST $R/git/commits -f message="teste vercel" -f tree=$TREE -f "parents[]=$SHA" -q .sha)
+          gh api -X POST $R/git/refs -f ref=refs/heads/teste-vercel -f sha=$NEW
+        env:
+          GH_TOKEN: ${{ github.token }}
