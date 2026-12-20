@@ -75,7 +75,8 @@ def main() -> int:
             continue
         print(f"  {etapa:<15} {r.run_id[:8]}  {hora(r.fim)}  {r.status:<7}  {r.duracao_s:,.0f} s")
         if r.status != "SUCESSO":
-            problemas.append(f"a última execução de {etapa} ({r.run_id[:8]}, {hora(r.fim)}) falhou: {r.erro}")
+            print(f"  {'':<15} erro: {r.erro}")  # o detalhe não vai no alerta: o canal pode ser público
+            problemas.append(f"a última execução de {etapa} ({r.run_id[:8]}, {hora(r.fim)}) falhou")
 
     print("\nLatência (última ingestão da Bronze e última execução que publicou a Silver)")
     ok = {e: ultima(linhas, e, so_sucesso=True) for e in ETAPAS}
