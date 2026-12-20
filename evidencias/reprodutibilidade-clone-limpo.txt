@@ -1,0 +1,55 @@
+Teste do passo a passo do README em um clone limpo - 20/12/2026
+Clone novo do commit 944fd89 (branch feature/monitoramento-finops), ambiente virtual novo, dependências instaladas do zero.
+Ambiente: Windows 11, Python 3.13.14. Identificadores de job omitidos.
+
+### 1. Clone: arquivos versionados: 30 | sem .env e sem .venv (ignorados pelo Git)
+### 2. python -m venv .venv + pip install -r requirements.txt: ok em 61 s, 33 pacotes
+### 3. .env copiado do .env.example; GCP_PROJECT_ID preenchido; ALERTA_WEBHOOK_URL vazio
+### 4. Autenticação: credencial ADC já existente nesta máquina (gcloud auth application-default login)
+### 4b. python src/ingestao/testar_conexao.py
+Resultado: 1
+job_id: (omitido)
+saída: 0
+### 5-6. Dataset bronze e ingestão: NÃO executados (a Bronze do grupo já existe; reingerir grava no projeto compartilhado e é decisão do dono da ingestão)
+### 7. python src/exploracao/explorar_fonte.py --dry-run
+[join alunos x municipio (ano, id_municipio, serie, rede)] bytes estimados: 140918110
+[join municipio x diretório de municípios (auxiliar) (id_municipio)] bytes estimados: 377838
+[join meta_alfabetizacao_municipio x diretório de municípios (auxiliar) (id_municipio)] bytes estimados: 146475
+Total estimado: 895710507 bytes (854.2 MiB). Nada foi executado.
+saída: 0
+### 8. python src/silver/silver.py --dry-run
+[alunos] SQL válido | estimativa: 425.8 MiB
+[indicador_municipio] SQL válido | estimativa: 2.8 MiB
+[indicador_uf] SQL válido | estimativa: 0.1 MiB
+[meta_municipio] SQL válido | estimativa: 1.6 MiB
+[meta_uf] SQL válido | estimativa: 0.0 MiB
+[meta_brasil] SQL válido | estimativa: 0.0 MiB
+Total estimado da construção: 430.2 MiB (nada foi gravado)
+saída: 0
+### 9. python src/qualidade/validar.py --final
+[OK    ] linha_de_base_meta_uf: 0.0 (esperado == 0)
+[OK    ] proficiencia_x_preenchimento: 0.0 (esperado == 0)
+[OK    ] peso_aluno_positivo: 0.0 (esperado == 0)
+[OK    ] alunos_sem_municipio: 0.0 (esperado == 0)
+[ALERTA] caderno_fora_do_padrao: 18.0 (esperado == 0)
+Qualidade: 60 regras | 0 falhas bloqueantes | 3 alertas
+saída: 0
+### 10. --simular-falha: NÃO executado (gravaria ~0,92 GiB do limite vitalício do sandbox); o fluxo de falha é coberto pelo testar_alerta.py
+### 11a. python src/monitoramento/testar_alerta.py
+   parou com: Regra bloqueante falhou: a Silver NÃO foi publicada (as tabelas silver.* continuam como estavam).
+   nenhuma tabela publicada e o alerta chegou ao webhook
+Todos os testes do alerta passaram.
+saída: 0
+### 11b. python src/monitoramento/saude.py
+  Pipeline completo (soma das etapas): 3.6 min
+Problemas encontrados: 3
+[ALERTA] não enviado: ALERTA_WEBHOOK_URL não está configurado no .env
+saída: 1 (1 = encontrou problemas, esperado)
+### 12. python src/monitoramento/finops.py
+| **Total por execução completa** | | | | **2.396,0** |
+- Armazenado hoje: 2,46 GiB.
+Gravado em evidencias\finops-estimativa.md
+saída: 0
+
+Resultado: todos os passos executados terminaram como esperado. Ajuste feito no README a partir do teste:
+o passo 1 não dizia para ativar o ambiente virtual nem quais eram os pré-requisitos (Python e Google Cloud CLI).

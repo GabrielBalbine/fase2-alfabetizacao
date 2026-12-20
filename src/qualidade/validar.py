@@ -43,6 +43,7 @@ def avaliar(r: dict, run_id: str, alvo: str) -> dict:
         job = client.query(r["sql"])
         valor = list(job.result())[0].valor
         linha["job_id"] = job.job_id
+        linha["_bytes"] = job.total_bytes_processed or 0  # só para a métrica; não vai para a tabela de resultados
         linha["valor"] = None if valor is None else float(valor)
         if r["operador"] is None:
             linha["status"] = "MEDIDA"
@@ -65,7 +66,8 @@ def gravar_resultados(resultados: list):
     client.load_table_from_json(resultados, destino, job_config=cfg).result()
 
 
-def validar(run_id: str, prefixo: str = PREFIXO_STAGING) -> bool:
+def validar(run_id: str, prefixo: str = PREFIXO_STAGING) -> list:
+    """Roda todas as regras e devolve a lista das bloqueantes que falharam (vazia = pode publicar)."""
     alvo = f"{DATASET_SILVER}.{prefixo}*"
     metrica = nova_metrica(run_id, "qualidade", alvo)
     resultados = []
@@ -76,6 +78,7 @@ def validar(run_id: str, prefixo: str = PREFIXO_STAGING) -> bool:
             limiar = "" if linha["operador"] is None else f" (esperado {linha['operador']} {linha['limiar']:g})"
             erro = f" ERRO: {linha['erro']}" if linha["erro"] else ""
             print(f"[{linha['status']:<6}] {linha['regra']}: {linha['valor']}{limiar}{erro}")
+        metrica["bytes_processados"] = sum(r.pop("_bytes", 0) for r in resultados)  # soma das 60 consultas
         gravar_resultados(resultados)
         falhas = [r["regra"] for r in resultados if r["status"] == "FALHA"]
         alertas = [r["regra"] for r in resultados if r["status"] == "ALERTA"]
@@ -84,7 +87,7 @@ def validar(run_id: str, prefixo: str = PREFIXO_STAGING) -> bool:
         metrica["status"] = "FALHA" if falhas else "SUCESSO"
         metrica["erro"] = f"bloqueantes com falha: {', '.join(falhas)}"[:500] if falhas else None
         print(f"Qualidade: {len(resultados)} regras | {len(falhas)} falhas bloqueantes | {len(alertas)} alertas")
-        return not falhas
+        return falhas
     except Exception as e:
         metrica["erro"] = str(e)[:500]
         raise
@@ -94,5 +97,5 @@ def validar(run_id: str, prefixo: str = PREFIXO_STAGING) -> bool:
 
 if __name__ == "__main__":
     prefixo = "" if "--final" in sys.argv else PREFIXO_STAGING
-    if not validar(str(uuid.uuid4()), prefixo):
+    if validar(str(uuid.uuid4()), prefixo):
         sys.exit("Há regra bloqueante com falha.")
