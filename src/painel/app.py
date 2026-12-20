@@ -6,6 +6,7 @@ Uso:
 
 Somente leitura, exceto os dois botões do streaming, que mostram o dry-run e pedem confirmação.
 """
+import json
 import os
 import subprocess
 import sys
@@ -28,6 +29,10 @@ SITUACOES = {"atingiu": "✅ atingiu", "não atingiu": "❌ não atingiu", "sem 
              "sem resultado": "❔ sem resultado"}
 FUSO = "America/Sao_Paulo"
 ATUALIZACAO_S = 10
+PUBLICA = os.getenv("PAINEL_SOMENTE_RETRATO") == "1"  # versão hospedada: sem credenciais e sem gravar nada
+COR_SITUACAO = alt.Scale(domain=["atingiu", "não atingiu"], range=[VERDE, "#d63031"])
+REPOSITORIO = "https://github.com/gerferson-andre/fase2-alfabetizacao"
+MAPA_UF = dados.RAIZ / "dados" / "mapa" / "uf_ibge.topojson"
 
 
 @st.cache_data(ttl=ATUALIZACAO_S - 1, show_spinner=False)
@@ -45,6 +50,18 @@ def rodape(**consultas):
     st.caption("Bytes processados por consulta: " + " | ".join(partes))
 
 
+ROTULOS = {"produced_at": "Produzido em", "ingested_at": "Ingerido em", "tipo_evento": "Tipo de evento",
+           "nivel": "Nível", "id_territorio": "Território", "sigla_uf": "UF", "ano": "Ano", "rede": "Rede",
+           "valor": "Valor (%)", "origem": "Origem", "event_id": "ID do evento", "motivo": "Motivo",
+           "eventos": "Eventos", "payload": "Mensagem recebida"}
+
+
+def tabela_legivel(tabela):
+    """Mostra a tabela com cabeçalhos em português e traço no lugar de vazio."""
+    st.dataframe(tabela.astype(object).where(tabela.notna(), "—"), hide_index=True,
+                 column_config={c: ROTULOS[c] for c in tabela.columns if c in ROTULOS})
+
+
 def hora_local(tabela, *colunas):
     tabela = tabela.copy()
     for c in colunas:
@@ -52,10 +69,118 @@ def hora_local(tabela, *colunas):
     return tabela
 
 
+@st.cache_data(show_spinner=False)
+def malha_uf():
+    return json.loads(MAPA_UF.read_text(encoding="utf-8"))
+
+
+def mapa_uf(ufs, campo, titulo, altura=520):
+    """Mapa das UFs pintado por `campo` (uma linha por sigla_uf); UF sem valor fica cinza."""
+    malha = alt.Data(values=malha_uf(), format=alt.DataFormat(type="topojson", feature="BRUF"))
+    colunas = ["sigla_uf", campo] + [c for c in ufs.columns if c.startswith("_")]
+    busca = alt.LookupData(ufs[colunas], "sigla_uf", colunas[1:])
+    base = alt.Chart(malha).transform_calculate(sigla_uf="datum.properties.sigla_uf").transform_lookup(
+        lookup="sigla_uf", from_=busca).project("mercator").properties(height=altura)
+    fundo = base.mark_geoshape(fill="#e6e6e6", stroke="white", strokeWidth=1).encode(
+        tooltip=[alt.Tooltip("sigla_uf:N", title="UF")])
+    cores = base.transform_filter(f"isValid(datum['{campo}'])").mark_geoshape(stroke="white", strokeWidth=1).encode(
+        color=alt.Color(f"{campo}:Q", title=titulo, scale=alt.Scale(scheme="blues"),
+                        legend=alt.Legend(orient="bottom", gradientLength=260)),
+        tooltip=[alt.Tooltip("sigla_uf:N", title="UF"), alt.Tooltip(f"{campo}:Q", title=titulo, format=".1f")]
+        + [alt.Tooltip(f"{c}:N", title=c[1:]) for c in colunas[2:]])
+    return fundo + cores
+
+
 def numero(valor, casas=1, unidade=""):
     if pd.isna(valor):
         return "-"
     return f"{valor:,.{casas}f}".replace(",", "x").replace(".", ",").replace("x", ".") + unidade
+
+
+# ---------- Visão geral ----------
+
+def pagina_capa(demonstracao):
+    st.title("📚 Alfabetização no Brasil")
+    st.caption("Do dado bruto ao indicador: pipeline de dados do Tech Challenge, Fase 2")
+    st.markdown(
+        "Pipeline de dados do **Indicador Criança Alfabetizada** (INEP): ingestão em lote, camadas "
+        "**Bronze → Silver → Gold** no BigQuery, regras de qualidade, monitoramento com alerta de falha e um "
+        "**streaming** de eventos simulados que chega à camada analítica em micro-lotes. "
+        "Tudo roda no sandbox gratuito do BigQuery, com custo zero.")
+    ind, _ = ler_gold("indicadores", demonstracao)
+    metas, _ = ler_gold("metas", demonstracao)
+    lotes, _ = ler_vivo("lotes", demonstracao)
+    if ind.empty or metas.empty:
+        st.info("O Gold ainda não foi publicado: rode `python src/gold/gold.py`.")
+        return
+    oficial = metas[metas["origem"] == "oficial"]
+    ano = int(oficial.loc[oficial["meta"].notna(), "ano"].max())
+    brasil = oficial[(oficial["nivel"] == "brasil") & (oficial["ano"] == ano) & (oficial["rede"] == "5")]
+    ufs = oficial[(oficial["nivel"] == "uf") & (oficial["ano"] == ano) & (oficial["rede"] == "5")]
+    muns = oficial[(oficial["nivel"] == "municipio") & (oficial["ano"] == ano) & (oficial["rede"] == "3")]
+
+    c1, c2, c3, c4 = st.columns(4)
+    if not brasil.empty:
+        b = brasil.iloc[0]
+        c1.metric(f"Brasil, {ano}", numero(b["resultado"], 2, "%"),
+                  help="Rede pública (estadual e municipal): média dos municípios ponderada pelo peso amostral.",
+                  delta=f"{numero(b['distancia_pp'], 2)} pp da meta ({numero(b['meta'], 1, '%')})",
+                  delta_color="normal", border=True)
+    com_meta = ufs[ufs["meta"].notna()]
+    sem_meta = len(ufs) - len(com_meta)
+    c2.metric("UFs na meta", f"{(com_meta['situacao'] == 'atingiu').sum()} de {len(com_meta)}",
+              help="Rede pública (estadual e municipal)."
+                   + (f" {sem_meta} UF(s) sem meta publicada." if sem_meta else ""), border=True)
+    m_meta = muns[muns["meta"].notna() & muns["resultado"].notna()]
+    atingiram = (m_meta["situacao"] == "atingiu").sum()
+    c3.metric("Municípios na meta", numero(100 * atingiram / max(len(m_meta), 1), 0, "%"),
+              help=f"Rede municipal: {numero(atingiram, 0)} de {numero(len(m_meta), 0)} municípios com meta "
+                   "e resultado.", border=True)
+    if not lotes.empty:
+        c4.metric("Eventos no streaming", numero(lotes["recebidos"].sum(), 0),
+                  help=f"{numero(lotes['validos'].sum(), 0)} válidos, {numero(lotes['invalidos'].sum(), 0)} na "
+                       f"quarentena e {numero(lotes['duplicados'].sum(), 0)} duplicados descartados.", border=True)
+
+    esquerda, direita = st.columns([3, 2], gap="large")
+    with esquerda:
+        st.subheader(f"Alunos alfabetizados por UF, {ano}")
+        taxa = ind[(ind["origem"] == "oficial") & (ind["nivel"] == "uf") & (ind["ano"] == ano) & (ind["rede"] == "5")]
+        taxa = taxa.merge(ufs[["sigla_uf", "situacao"]].rename(columns={"situacao": "_situação"}),
+                          on="sigla_uf", how="left")
+        st.altair_chart(mapa_uf(taxa, "taxa_alfabetizacao", "Alfabetizados (%)", altura=440), width="stretch")
+        st.caption("Rede pública (estadual e municipal), dado oficial do INEP. Cinza: UF sem taxa publicada "
+                   "nesse recorte. Malha: IBGE.")
+    with direita:
+        st.subheader("O que tem aqui")
+        st.markdown(
+            "**Nesta demonstração**\n"
+            "- **Indicadores (Gold):** ranking, mapa, meta vs resultado e evolução por UF e município.\n"
+            "- **Streaming ao vivo:** micro-lotes, latência e quarentena dos eventos inválidos.\n"
+            "- **Saúde do pipeline:** última execução de cada etapa, com as falhas em destaque.\n\n"
+            f"Código e documentação: [repositório no GitHub]({REPOSITORIO}).")
+    st.subheader("Como os dados fluem")
+    st.graphviz_chart(DIAGRAMA, width="stretch")
+
+
+DIAGRAMA = """
+digraph {
+  rankdir=LR; bgcolor="transparent"; nodesep=0.3; ranksep=0.45;
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=13, color="#c8d6e5",
+        fillcolor="#f4f8fd", fontcolor="#191919", margin="0.15,0.06"];
+  edge [color="#8395a7", arrowsize=0.7];
+  inep [label="Base dos Dados\n(INEP, BigQuery público)", fillcolor="#ffffff"];
+  bronze [label="Bronze\ncópia fiel, com histórico"];
+  silver [label="Silver\nlimpa, padronizada, testada"];
+  qual [label="Qualidade\nregras bloqueantes", fillcolor="#fff6e5", color="#f5c16c"];
+  gold [label="Gold\nindicadores, metas, Fase 3", fillcolor="#257de0", fontcolor="white", color="#257de0"];
+  prod [label="Produtor\neventos simulados", fillcolor="#fff1ea", color="#f4a37a"];
+  fila [label="Fila + micro-lotes\ndedup e quarentena", fillcolor="#fff1ea", color="#f4a37a"];
+  painel [label="Painel", fillcolor="#191919", fontcolor="white", color="#191919"];
+  inep -> bronze -> silver -> gold -> painel;
+  qual -> silver [style=dashed, arrowhead=tee];
+  prod -> fila -> gold;
+}
+"""
 
 
 # ---------- Streaming ao vivo ----------
@@ -97,6 +222,12 @@ def acao(rotulo, script, argumentos, chave, desativada):
 def pagina_streaming(demonstracao):
     st.header("Streaming ao vivo")
     st.caption("Eventos simulados, processados em micro-lotes e gravados com origem = simulado.")
+    if PUBLICA:
+        st.info("Na versão local, conectada ao BigQuery, esta página tem dois botões: um gera eventos e o outro "
+                "consome um micro-lote, sempre com dry-run antes de gravar. Aqui você vê o resultado da última "
+                "execução real.")
+        numeros_streaming(demonstracao)
+        return
     if demonstracao:
         st.info("Modo demonstração: os botões ficam desligados e os números vêm do retrato exportado.")
     esquerda, direita = st.columns(2)
@@ -142,7 +273,7 @@ def numeros_streaming(demonstracao):
     if eventos.empty:
         st.info("Nenhum evento no Gold ainda.")
     else:
-        st.dataframe(hora_local(eventos, "produced_at", "ingested_at"), hide_index=True)
+        tabela_legivel(hora_local(eventos, "produced_at", "ingested_at"))
 
     st.subheader("Quarentena")
     if quarentena.empty:
@@ -150,8 +281,10 @@ def numeros_streaming(demonstracao):
     else:
         motivos = quarentena["motivo"].value_counts().rename_axis("motivo").reset_index(name="eventos")
         c1, c2 = st.columns([1, 2])
-        c1.dataframe(motivos, hide_index=True)
-        c2.dataframe(hora_local(quarentena, "ingested_at"), hide_index=True)
+        with c1:
+            tabela_legivel(motivos)
+        with c2:
+            tabela_legivel(hora_local(quarentena, "ingested_at"))
     rodape(lotes=b_lotes, eventos=b_eventos, quarentena=b_quarentena)
 
 
@@ -159,16 +292,21 @@ def grafico_latencia(lotes):
     st.subheader("Latência por micro-lote (da produção ao consumo)")
     nomes = {"latencia_p50_ms": "p50", "latencia_p95_ms": "p95", "latencia_max_ms": "máxima"}
     longos = lotes.tail(30).assign(
-        lote=lambda d: d["processado_em"].dt.tz_convert(FUSO).dt.strftime("%d/%m %H:%M:%S")
-        + " (" + d["lote_id"].str[:4] + ")")  # dois lotes podem cair no mesmo segundo
-    longos = longos.melt(["lote", "recebidos"], list(nomes), "medida", "ms")
+        hora=lambda d: d["processado_em"].dt.tz_convert(FUSO).dt.tz_localize(None),
+        lote=lambda d: d["lote_id"].str[:8])
+    longos = longos.melt(["hora", "lote", "recebidos"], list(nomes), "medida", "ms")
     longos["medida"], longos["segundos"] = longos["medida"].map(nomes), longos["ms"] / 1000
+    medidas = ["p50", "p95", "máxima"]
     grafico = alt.Chart(longos).mark_line(point=alt.OverlayMarkDef(size=64), strokeWidth=2).encode(
-        x=alt.X("lote:O", title="Micro-lote (hora do processamento)", sort=None),
+        x=alt.X("hora:T", title="Hora do processamento do micro-lote", axis=alt.Axis(format="%H:%M:%S", labelAngle=0, tickCount=6)),
         y=alt.Y("segundos:Q", title="Latência (segundos)", scale=alt.Scale(zero=True)),
-        color=alt.Color("medida:N", title="Medida", sort=None,
-                        scale=alt.Scale(domain=["p50", "p95", "máxima"], range=[AZUL, LARANJA, VERDE])),
-        tooltip=["lote", "medida", alt.Tooltip("segundos:Q", format=".2f"), "recebidos"])
+        color=alt.Color("medida:N", title="Medida", sort=medidas,
+                        scale=alt.Scale(domain=medidas, range=[AZUL, TINTA, VERDE])),
+        # p95 e máxima costumam coincidir em lotes pequenos: o tracejado deixa as duas visíveis
+        strokeDash=alt.StrokeDash("medida:N", sort=medidas, legend=None,
+                                  scale=alt.Scale(domain=medidas, range=[[1, 0], [1, 0], [6, 4]])),
+        tooltip=[alt.Tooltip("hora:T", title="processado em", format="%d/%m %H:%M:%S"), "lote", "medida",
+                 alt.Tooltip("segundos:Q", format=".2f"), "recebidos"])
     st.altair_chart(grafico, width="stretch")
 
 
@@ -221,7 +359,7 @@ def pagina_indicadores(demonstracao):
         st.info("O Gold ainda não foi publicado: rode `python src/gold/gold.py`.")
         return
 
-    c1, c2, c3, c4, c5 = st.columns(5)
+    c1, c2, c3, c4, c5 = st.columns([1, 0.8, 1.7, 0.8, 1.3])
     origem = c1.selectbox("Origem", ["oficial", "simulado", "ambos"])
     origens = ["oficial", "simulado"] if origem == "ambos" else [origem]
     anos = sorted(ind["ano"].unique(), reverse=True)
@@ -239,7 +377,16 @@ def pagina_indicadores(demonstracao):
 
     ind = ind[ind["origem"].isin(origens) & (ind["rede"] == rede)]
     metas = metas[metas["origem"].isin(origens) & (metas["rede"] == rede)]
-    ranking(ind[(ind["nivel"] == "uf") & (ind["ano"] == ano)], ano, rede)
+    ufs_ano = ind[(ind["nivel"] == "uf") & (ind["ano"] == ano)]
+    aba_ranking, aba_mapa = st.tabs(["📊 Ranking por UF", "🗺️ Mapa"])
+    with aba_ranking:
+        ranking(ufs_ano, ano, rede)
+    with aba_mapa:
+        st.subheader(f"Taxa de alfabetização por UF, {ano}, rede {REDES.get(rede, rede)}")
+        if origem == "ambos":
+            st.caption("O mapa mostra uma origem por vez: aqui, a oficial.")
+        so_uma = ufs_ano[ufs_ano["origem"] == origens[0]]
+        st.altair_chart(mapa_uf(so_uma, "taxa_alfabetizacao", "Alfabetizados (%)"), width="stretch")
     meta_vs_resultado(metas[metas["ano"] == ano], ano, rede, uf, municipio)
     evolucao(ind, metas, rede, uf, municipio)
     rodape(indicadores=b_ind, metas=b_metas)
@@ -280,20 +427,31 @@ def meta_vs_resultado(metas, ano, rede, uf, municipio):
                 "“Sem meta” não significa que a meta deixou de ser atingida.")
     com_meta = recorte.dropna(subset=["meta", "resultado"])
     if 0 < len(com_meta) <= 60:
-        base = alt.Chart(com_meta).encode(y=alt.Y("id_territorio:N", title="Território"))
+        duas = com_meta["origem"].nunique() > 1
+        # Com uma origem só, a cor diz a situação; com as duas, a cor continua sendo a origem
+        cor = (alt.Color("origem:N", title="Resultado", scale=COR_ORIGEM) if duas
+               else alt.Color("situacao:N", title="Situação", scale=COR_SITUACAO))
+        ordem = alt.EncodingSortField("distancia_pp", op="max", order="descending")
+        base = alt.Chart(com_meta).encode(y=alt.Y("id_territorio:N", title="Território", sort=ordem,
+                                                 axis=alt.Axis(labelOverlap=False)),
+                                          yOffset=alt.YOffset("origem:N") if duas else alt.Undefined)
+        dica = ["id_territorio", "origem", alt.Tooltip("resultado:Q", format=".2f"), "meta",
+                alt.Tooltip("distancia_pp:Q", title="distância (pp)", format="+.2f"), "situacao"]
         barras = base.mark_bar(cornerRadiusEnd=4).encode(
             x=alt.X("resultado:Q", title="Alunos alfabetizados (%)", scale=alt.Scale(domain=[0, 100])),
-            color=alt.Color("origem:N", title="Resultado", scale=COR_ORIGEM),
-            yOffset=alt.YOffset("origem:N") if com_meta["origem"].nunique() > 1 else alt.Undefined,
-            tooltip=["id_territorio", "origem", "resultado", "meta", "distancia_pp", "situacao"])
-        traco = base.mark_tick(thickness=3, size=16, color=TINTA).encode(
-            x="meta:Q", yOffset=alt.YOffset("origem:N") if com_meta["origem"].nunique() > 1 else alt.Undefined,
-            tooltip=["id_territorio", "origem", "meta", "ano_referencia_meta", "origem_meta"])
-        st.altair_chart(barras + traco, width="stretch")
-        st.caption("Barra: resultado. Traço preto: meta do ano.")
-    st.dataframe(recorte.assign(situacao=recorte["situacao"].map(SITUACOES)).sort_values("id_territorio")[
+            color=cor, tooltip=dica)
+        traco = base.mark_tick(thickness=3, size=16, color=TINTA).encode(x="meta:Q", tooltip=dica)
+        st.altair_chart((barras + traco).properties(height=alt.Step(26 if duas else 22)), width="stretch")
+        st.caption("Ordem: de quem mais passou da meta para quem ficou mais longe. Barra: resultado. "
+                   "Traço preto: meta do ano.")
+    tabela = recorte.assign(situacao=recorte["situacao"].map(SITUACOES)).sort_values("id_territorio")[
         ["origem", "id_territorio", "resultado", "meta", "distancia_pp", "situacao", "ano_referencia_meta",
-         "origem_resultado", "origem_meta"]], hide_index=True)
+         "origem_resultado", "origem_meta"]]
+    tabela["ano_referencia_meta"] = tabela["ano_referencia_meta"].astype("Int64")
+    st.dataframe(tabela.astype(object).where(tabela.notna(), "—"), hide_index=True, column_config={
+        "origem": "Origem", "id_territorio": "Território", "resultado": "Resultado (%)", "meta": "Meta (%)",
+        "distancia_pp": "Distância (pp)", "situacao": "Situação", "ano_referencia_meta": "Meta definida em",
+        "origem_resultado": "Fonte do resultado", "origem_meta": "Fonte da meta"})
 
 
 def evolucao(ind, metas, rede, uf, municipio):
@@ -321,8 +479,9 @@ def evolucao(ind, metas, rede, uf, municipio):
 def main():
     st.set_page_config(page_title="Pipeline de alfabetização", page_icon="📚", layout="wide")
     st.sidebar.title("Pipeline de alfabetização")
-    pagina = st.sidebar.radio("Página", ["Streaming ao vivo", "Saúde do pipeline", "Indicadores (Gold)"])
-    if os.getenv("PAINEL_SOMENTE_RETRATO") == "1":  # versão hospedada: sem credenciais e sem gravar nada
+    pagina = st.sidebar.radio("Página", ["Visão geral", "Indicadores (Gold)", "Streaming ao vivo",
+                                         "Saúde do pipeline"])
+    if PUBLICA:
         demonstracao = True
         st.sidebar.info("Versão pública: só leitura, com o retrato exportado do BigQuery.")
     else:
@@ -332,9 +491,14 @@ def main():
         if exportado is None:
             st.error("Não há retrato exportado. Com acesso ao BigQuery, rode `python src/painel/exportar_retrato.py`.")
             return
-        st.sidebar.caption(f"Retrato exportado em {exportado}")
-    {"Streaming ao vivo": pagina_streaming, "Saúde do pipeline": pagina_saude,
+        quando = pd.Timestamp(exportado)
+        quando = quando.tz_convert(FUSO) if quando.tzinfo else quando
+        st.sidebar.caption(f"Dados do retrato exportado em {quando:%d/%m/%Y, %H:%M}")
+    {"Visão geral": pagina_capa, "Streaming ao vivo": pagina_streaming, "Saúde do pipeline": pagina_saude,
      "Indicadores (Gold)": pagina_indicadores}[pagina](demonstracao)
+    st.sidebar.divider()
+    st.sidebar.caption(f"Tech Challenge, Fase 2 · [código no GitHub]({REPOSITORIO})\n\n"
+                       "Gabriel Balbine de Andrades · Gerferson André Silva Costa · Giulliano Alves Souza Machado")
 
 
 main()
