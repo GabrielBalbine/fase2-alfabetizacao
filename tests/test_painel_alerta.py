@@ -20,6 +20,16 @@ from streaming.referencias import carregar
 APP = str(Path(__file__).resolve().parents[1] / "src" / "painel" / "app.py")
 
 
+def ir(app, caminho):
+    """Abre a página de st.navigation com esse url_path.
+
+    O AppTest.switch_page só acha páginas em arquivo; as do painel são funções, então escolhe pelo registro.
+    """
+    alvo = next(h for h, info in app._registered_pages.items() if info.get("url_pathname") == caminho)
+    app._page_hash = alvo
+    return app.run()
+
+
 @pytest.fixture
 def retrato(nuvem, tmp_path, monkeypatch):
     """Roda o pipeline inteiro no BigQuery local e exporta o retrato que o painel lê."""
@@ -43,11 +53,11 @@ def test_painel_offline_nas_tres_paginas(retrato, origem):
     app.sidebar.toggle[0].set_value(True).run()
     capa = {m.label: m.value for m in app.metric}
     assert not app.exception and capa["Eventos no streaming"] == "80"
-    app.sidebar.radio[0].set_value("Streaming ao vivo").run()
+    ir(app, "streaming")
     assert not app.exception and app.metric[0].value == "80" and app.button
-    app.sidebar.radio[0].set_value("Saúde do pipeline").run()
+    ir(app, "saude")
     assert not app.exception and app.success
-    app.sidebar.radio[0].set_value("Indicadores (Gold)").run()
+    ir(app, "indicadores")
     app.selectbox[0].set_value(origem).run()
     assert not app.exception and bool(app.warning) == (origem != "oficial")
     app.selectbox[3].set_value("SP").run()
@@ -61,7 +71,7 @@ def test_painel_mostra_a_falha(retrato):
     st.cache_data.clear()
     app = AppTest.from_file(APP, default_timeout=60).run()
     app.sidebar.toggle[0].set_value(True).run()
-    app.sidebar.radio[0].set_value("Saúde do pipeline").run()
+    ir(app, "saude")
     assert "falha controlada" in app.error[0].value
 
 
@@ -69,7 +79,7 @@ def test_versao_publica_nao_tem_como_gravar(retrato, monkeypatch):
     monkeypatch.setenv("PAINEL_SOMENTE_RETRATO", "1")
     app = AppTest.from_file(APP, default_timeout=60).run()
     assert not app.exception and not app.sidebar.toggle
-    app.sidebar.radio[0].set_value("Streaming ao vivo").run()
+    ir(app, "streaming")
     assert not app.exception and app.metric[0].value == "80" and not app.button
     from painel.app import rodar  # importar o app o executa: só depois de travar
     with pytest.raises(RuntimeError, match="nenhum script"):
