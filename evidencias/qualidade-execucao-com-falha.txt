@@ -1,0 +1,70 @@
+run_id: 02e82dd1-8a1b-40c8-aad7-9d31cdbccd76
+[alunos] job_id=ed28b3fe-a902-445a-a01e-72fc5ff89762 bytes_processados=446477212 linhas: bronze=3867999 silver=3867999
+[indicador_municipio] SIMULAÇÃO DE FALHA: uma linha duplicada foi injetada no staging
+[indicador_municipio] job_id=6b16b9a5-7a38-4136-b78b-11b9756cc73e bytes_processados=2939928 linhas: bronze=23995 silver=23996
+[indicador_uf] job_id=c20b2f93-ea88-4df6-bc32-38f2c7619044 bytes_processados=55189 linhas: bronze=145 silver=145
+[meta_municipio] job_id=8287d746-e3a0-4d2d-9a79-a55ead15235c bytes_processados=1647890 linhas: bronze=10704 silver=74928
+[meta_uf] job_id=a847317e-c910-49c2-802a-21d6bdc83e6e bytes_processados=15461 linhas: bronze=81 silver=567
+[meta_brasil] job_id=cd333a07-3e74-424a-bcfa-31241f1d3d68 bytes_processados=4849 linhas: bronze=3 silver=21
+[OK    ] contagem_alunos: 0.0 (esperado == 0)
+[OK    ] chave_unica_alunos: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_alunos: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_alunos: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_alunos: 0.0
+[FALHA ] contagem_indicador_municipio: 1.0 (esperado == 0)
+[FALHA ] chave_unica_indicador_municipio: 1.0 (esperado == 0)
+[OK    ] chave_nao_nula_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] percentuais_0_100_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_indicador_municipio: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_indicador_municipio: 0.0
+[OK    ] contagem_indicador_uf: 0.0 (esperado == 0)
+[OK    ] chave_unica_indicador_uf: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_indicador_uf: 0.0 (esperado == 0)
+[OK    ] percentuais_0_100_indicador_uf: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_indicador_uf: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_indicador_uf: 0.0
+[OK    ] contagem_meta_municipio: 0.0 (esperado == 0)
+[OK    ] chave_unica_meta_municipio: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_meta_municipio: 0.0 (esperado == 0)
+[OK    ] percentuais_0_100_meta_municipio: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_meta_municipio: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_meta_municipio: 0.0
+[OK    ] contagem_meta_uf: 0.0 (esperado == 0)
+[OK    ] chave_unica_meta_uf: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_meta_uf: 0.0 (esperado == 0)
+[OK    ] percentuais_0_100_meta_uf: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_meta_uf: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_meta_uf: 0.0
+[OK    ] contagem_meta_brasil: 0.0 (esperado == 0)
+[OK    ] chave_unica_meta_brasil: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_meta_brasil: 0.0 (esperado == 0)
+[OK    ] percentuais_0_100_meta_brasil: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_meta_brasil: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_meta_brasil: 0.0
+[OK    ] formato_id_municipio_alunos: 0.0 (esperado == 0)
+[OK    ] uf_derivada_alunos: 0.0 (esperado == 0)
+[OK    ] formato_id_municipio_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] uf_derivada_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] formato_id_municipio_meta_municipio: 0.0 (esperado == 0)
+[OK    ] uf_derivada_meta_municipio: 0.0 (esperado == 0)
+[OK    ] rede_meta_mapeada_meta_municipio: 0.0 (esperado == 0)
+[OK    ] rede_meta_mapeada_meta_uf: 0.0 (esperado == 0)
+[OK    ] rede_meta_mapeada_meta_brasil: 0.0 (esperado == 0)
+[OK    ] dicionario_sem_conflito: 0.0 (esperado == 0)
+[OK    ] join_alunos_indicador_municipio: 99.81 (esperado >= 99.5)
+[OK    ] join_meta_municipio_indicador: 100.0 (esperado >= 99.5)
+[OK    ] join_meta_uf_meta_brasil: 100.0 (esperado >= 100)
+[ALERTA] join_meta_uf_indicador_uf: 92.59 (esperado >= 100)
+[MEDIDA] municipios_sem_meta: 148.0
+[OK    ] soma_proporcoes_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] proporcoes_nulas_fora_de_2023_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] soma_proporcoes_indicador_uf: 0.0 (esperado == 0)
+[OK    ] proporcoes_nulas_fora_de_2023_indicador_uf: 0.0 (esperado == 0)
+[ALERTA] linha_de_base_meta_municipio: 186.0 (esperado == 0)
+[OK    ] linha_de_base_meta_uf: 0.0 (esperado == 0)
+[OK    ] proficiencia_x_preenchimento: 0.0 (esperado == 0)
+[OK    ] peso_aluno_positivo: 0.0 (esperado == 0)
+[OK    ] alunos_sem_municipio: 0.0 (esperado == 0)
+[ALERTA] caderno_fora_do_padrao: 18.0 (esperado == 0)
+Qualidade: 60 regras | 2 falhas bloqueantes | 3 alertas
+Regra bloqueante falhou: a Silver NÃO foi publicada (as tabelas silver.* continuam como estavam).

@@ -1,0 +1,75 @@
+run_id: 7583c239-a2b1-432c-abc1-a64f61b03349
+[alunos] job_id=c80aef1c-18d1-47d1-8603-a8ef5c5373ea bytes_processados=446476166 linhas: bronze=3867999 silver=3867999
+[indicador_municipio] job_id=91155136-b31d-437c-b0cd-4f594fbce4e8 bytes_processados=2938882 linhas: bronze=23995 silver=23995
+[indicador_uf] job_id=24bbf73f-2296-4cdb-a554-8b93fb2338da bytes_processados=54143 linhas: bronze=145 silver=145
+[meta_municipio] job_id=23eb00fb-8139-4857-a070-5f4bd63065c9 bytes_processados=1646844 linhas: bronze=10704 silver=74928
+[meta_uf] job_id=8d85e1b4-bfb0-4b84-a5b2-847672916c10 bytes_processados=14415 linhas: bronze=81 silver=567
+[meta_brasil] job_id=1f97a3ef-6f56-48d0-9732-46cd6b1e6b1d bytes_processados=3803 linhas: bronze=3 silver=21
+[OK    ] contagem_alunos: 0.0 (esperado == 0)
+[OK    ] chave_unica_alunos: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_alunos: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_alunos: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_alunos: 0.0
+[OK    ] contagem_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] chave_unica_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] percentuais_0_100_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_indicador_municipio: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_indicador_municipio: 0.0
+[OK    ] contagem_indicador_uf: 0.0 (esperado == 0)
+[OK    ] chave_unica_indicador_uf: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_indicador_uf: 0.0 (esperado == 0)
+[OK    ] percentuais_0_100_indicador_uf: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_indicador_uf: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_indicador_uf: 0.0
+[OK    ] contagem_meta_municipio: 0.0 (esperado == 0)
+[OK    ] chave_unica_meta_municipio: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_meta_municipio: 0.0 (esperado == 0)
+[OK    ] percentuais_0_100_meta_municipio: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_meta_municipio: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_meta_municipio: 0.0
+[OK    ] contagem_meta_uf: 0.0 (esperado == 0)
+[OK    ] chave_unica_meta_uf: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_meta_uf: 0.0 (esperado == 0)
+[OK    ] percentuais_0_100_meta_uf: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_meta_uf: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_meta_uf: 0.0
+[OK    ] contagem_meta_brasil: 0.0 (esperado == 0)
+[OK    ] chave_unica_meta_brasil: 0.0 (esperado == 0)
+[OK    ] chave_nao_nula_meta_brasil: 0.0 (esperado == 0)
+[OK    ] percentuais_0_100_meta_brasil: 0.0 (esperado == 0)
+[OK    ] codigos_desconhecidos_meta_brasil: 0.0 (esperado == 0)
+[MEDIDA] registros_removidos_da_fonte_meta_brasil: 0.0
+[OK    ] formato_id_municipio_alunos: 0.0 (esperado == 0)
+[OK    ] uf_derivada_alunos: 0.0 (esperado == 0)
+[OK    ] formato_id_municipio_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] uf_derivada_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] formato_id_municipio_meta_municipio: 0.0 (esperado == 0)
+[OK    ] uf_derivada_meta_municipio: 0.0 (esperado == 0)
+[OK    ] rede_meta_mapeada_meta_municipio: 0.0 (esperado == 0)
+[OK    ] rede_meta_mapeada_meta_uf: 0.0 (esperado == 0)
+[OK    ] rede_meta_mapeada_meta_brasil: 0.0 (esperado == 0)
+[OK    ] dicionario_sem_conflito: 0.0 (esperado == 0)
+[OK    ] join_alunos_indicador_municipio: 99.81 (esperado >= 99.5)
+[OK    ] join_meta_municipio_indicador: 100.0 (esperado >= 99.5)
+[OK    ] join_meta_uf_meta_brasil: 100.0 (esperado >= 100)
+[ALERTA] join_meta_uf_indicador_uf: 92.59 (esperado >= 100)
+[MEDIDA] municipios_sem_meta: 148.0
+[OK    ] soma_proporcoes_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] proporcoes_nulas_fora_de_2023_indicador_municipio: 0.0 (esperado == 0)
+[OK    ] soma_proporcoes_indicador_uf: 0.0 (esperado == 0)
+[OK    ] proporcoes_nulas_fora_de_2023_indicador_uf: 0.0 (esperado == 0)
+[ALERTA] linha_de_base_meta_municipio: 186.0 (esperado == 0)
+[OK    ] linha_de_base_meta_uf: 0.0 (esperado == 0)
+[OK    ] proficiencia_x_preenchimento: 0.0 (esperado == 0)
+[OK    ] peso_aluno_positivo: 0.0 (esperado == 0)
+[OK    ] alunos_sem_municipio: 0.0 (esperado == 0)
+[ALERTA] caderno_fora_do_padrao: 18.0 (esperado == 0)
+Qualidade: 60 regras | 0 falhas bloqueantes | 3 alertas
+[alunos] publicada: 3867999 linhas (job_id=e03e6f91-3a61-4abc-ba73-c0974f2808ef)
+[indicador_municipio] publicada: 23995 linhas (job_id=63621190-1db9-4e9a-b1e9-af92641051a8)
+[indicador_uf] publicada: 145 linhas (job_id=d62150cf-4d94-455c-98cc-9dd26255fce0)
+[meta_municipio] publicada: 74928 linhas (job_id=b64650d0-a228-4981-ae27-bc8fce1b5fe5)
+[meta_uf] publicada: 567 linhas (job_id=27d31ad6-bab5-4456-8702-5d9131f9178b)
+[meta_brasil] publicada: 21 linhas (job_id=e1e8b6c3-d695-4f73-a714-1d9a4e5a0985)
+Silver publicada.
