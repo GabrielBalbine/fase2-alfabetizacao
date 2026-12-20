@@ -1,0 +1,14 @@
+1. Webhook falso
+[ALERTA] Teste: regra bloqueante falhou (simulação local)
+[ALERTA] enviado ao webhook
+   recebido em 4 ms, campos ['content', 'text']
+2. Webhook fora do ar
+[ALERTA] Teste com webhook fora do ar
+[ALERTA] falha ao enviar ao webhook: ConnectionError
+   o envio falhou sem interromper o processo
+3. Silver com regra bloqueante falhando
+[ALERTA] Pipeline de alfabetização: a Silver NÃO foi publicada (run teste-lo). Regras bloqueantes com falha: chave_unica_teste. As tabelas publicadas continuam com a execução anterior.
+[ALERTA] enviado ao webhook
+   parou com: Regra bloqueante falhou: a Silver NÃO foi publicada (as tabelas silver.* continuam como estavam).
+   nenhuma tabela publicada e o alerta chegou ao webhook
+Todos os testes do alerta passaram.
