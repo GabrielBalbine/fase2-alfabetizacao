@@ -10,7 +10,8 @@ import sys
 import uuid
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # permite importar src/comum
+# Troca a pasta do script pela src: senão este gold.py esconde o pacote gold
+sys.path[0] = str(Path(__file__).resolve().parents[1])
 
 from google.cloud import bigquery  # noqa: E402
 from comum.alerta import enviar_alerta  # noqa: E402
