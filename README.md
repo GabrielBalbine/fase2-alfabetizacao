@@ -288,7 +288,7 @@ A **quarentena** (`streaming.quarentena`) é uma view sobre os inválidos de `ev
 
 Código em `src/gold/`. Lê só as tabelas publicadas da Silver e grava apenas agregados, com `CREATE OR REPLACE TABLE ... AS SELECT`. Rodar duas vezes sobre a mesma Silver gera o mesmo conteúdo. Não há ano fixo no código. Para a orquestração, o ponto de entrada é `python src/gold/gold.py` ou a função `gold.gold.executar(run_id)`.
 
-> **Execução de 20/12/2026 no BigQuery** (`evidencias/gold/execucao.md`): cerca de 22 s, 156 MiB processados (138 MiB na leitura do microdado) e 4,6 MiB gravados. O esquema é a proposta implementada e falta a confirmação do grupo. A Silver usada é a de 2023 e 2024: 2025 ficou de fora por decisão do grupo (ver [limite de armazenamento](#limite-de-armazenamento-do-sandbox)).
+> **Execução de 20/12/2026 no BigQuery** (`evidencias/gold/execucao.md`): cerca de 22 s, 156 MiB processados (138 MiB na leitura do microdado) e 4,6 MiB gravados. O esquema foi confirmado pelo grupo. A Silver usada é a de 2023 e 2024: 2025 ficou de fora por decisão do grupo (ver [limite de armazenamento](#limite-de-armazenamento-do-sandbox)).
 
 | Objeto | Grão | Conteúdo |
 |---|---|---|
@@ -501,10 +501,10 @@ No sandbox, cada execução completa da Silver grava cerca de 1,85 GiB do limite
 Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens marcados como (diferencial) não são obrigatórios, mas elevam a entrega.
 
 ### Decisões de arquitetura
-- [ ] Confirmar o acesso à fonte direto pelo BigQuery como decisão do grupo
-- [ ] Decidir o projeto de nuvem definitivo e se o ambiente segue no sandbox ou passa a ter faturamento
+- [x] Confirmar o acesso à fonte direto pelo BigQuery como decisão do grupo
+- [x] Decidir o projeto de nuvem definitivo e se o ambiente segue no sandbox ou passa a ter faturamento
 - [x] Definir o formato único da tabela de métricas de execução: todas as etapas gravam em `bronze.metricas_execucao`
-- [ ] Fechar o esquema do Gold (contrato entre as camadas): proposta implementada, falta o grupo confirmar
+- [x] Fechar o esquema do Gold (contrato entre as camadas)
 - [x] Diagrama da arquitetura refletindo o que foi implementado
 
 ### Ingestão batch e Bronze
