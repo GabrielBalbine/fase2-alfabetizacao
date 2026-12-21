@@ -74,7 +74,24 @@ Fluxo geral: fontes (BigQuery da Base dos Dados e eventos simulados) -> Bronze (
 
 **Implementado até agora:** fonte (batch) -> Bronze -> Silver (staging -> regras de qualidade -> publicação), no BigQuery, com métricas de todas essas etapas, alerta de falha e verificação de saúde. Também: streaming (fila simulada -> micro-lotes -> Gold), camada Gold e painel local, executados no BigQuery.
 
-**Diagrama da arquitetura:** pendente. Será incluído quando refletir o que foi implementado.
+**Diagrama da arquitetura** (só o que está implementado):
+
+```mermaid
+flowchart LR
+  inep["Base dos Dados<br/>INEP, BigQuery público"] --> bronze["Bronze<br/>cópia fiel, com histórico"]
+  bronze --> staging["Silver (staging)<br/>limpa e padronizada"]
+  staging --> qual{"Qualidade<br/>60 regras"}
+  qual -- "passou nas bloqueantes" --> silver["Silver publicada"]
+  qual -. "falhou: não publica" .-> alerta["Alerta"]
+  silver --> gold["Gold<br/>indicadores, metas, Fase 3"]
+  prod["Produtor<br/>eventos simulados"] --> fila["Fila"] --> micro["Micro-lotes<br/>validação e dedup"]
+  micro -- "origem = simulado" --> gold
+  micro -- "inválidos" --> quar["Quarentena"]
+  gold --> painel["Painel Streamlit (local)"]
+  gold --> retrato["Retrato em CSV"] --> site["Site público (Vercel)"]
+```
+
+Todas as etapas gravam métricas em `bronze.metricas_execucao`, lidas pela verificação de saúde e pelo painel.
 
 ## O que já foi feito
 
@@ -271,7 +288,7 @@ A **quarentena** (`streaming.quarentena`) é uma view sobre os inválidos de `ev
 
 Código em `src/gold/`. Lê só as tabelas publicadas da Silver e grava apenas agregados, com `CREATE OR REPLACE TABLE ... AS SELECT`. Rodar duas vezes sobre a mesma Silver gera o mesmo conteúdo. Não há ano fixo no código. Para a orquestração, o ponto de entrada é `python src/gold/gold.py` ou a função `gold.gold.executar(run_id)`.
 
-> **Execução de 20/12/2026 no BigQuery** (`evidencias/gold/execucao.md`): cerca de 22 s, 156 MiB processados (138 MiB na leitura do microdado) e 4,6 MiB gravados. O esquema é a proposta implementada e falta a confirmação do grupo. A Silver usada ainda é a de 2023 e 2024; o Gold precisa rodar de novo depois que 2025 for publicado na Silver.
+> **Execução de 20/12/2026 no BigQuery** (`evidencias/gold/execucao.md`): cerca de 22 s, 156 MiB processados (138 MiB na leitura do microdado) e 4,6 MiB gravados. O esquema foi confirmado pelo grupo. A Silver usada é a de 2023 e 2024: 2025 ficou de fora por decisão do grupo (ver [limite de armazenamento](#limite-de-armazenamento-do-sandbox)).
 
 | Objeto | Grão | Conteúdo |
 |---|---|---|
@@ -387,7 +404,7 @@ Medida na tabela de métricas, com a última ingestão da Bronze e a execução 
 | Publicação da Silver | 31 s |
 | **Pipeline completo** | **cerca de 3,6 min** |
 
-O atraso dos dados é bem maior que o tempo de execução: a fonte mudou em 07/12/2026 e, em 20/12/2026, a Bronze ainda era de 22/11/2026. Hoje é isso que limita o frescor da Silver, e é o que a verificação de saúde passa a acusar.
+O atraso dos dados é bem maior que o tempo de execução: a fonte mudou em 07/12/2026 e, até a reingestão de 20/12/2026, a Bronze ainda era de 22/11/2026. A Bronze já tem 2025, mas a Silver não foi reconstruída, para não arriscar o [limite de armazenamento](#limite-de-armazenamento-do-sandbox). Por isso a verificação de saúde continua acusando a Silver desatualizada.
 
 ### Em produção, quem descobre que o pipeline quebrou, e em quanto tempo?
 - **Falha na Silver ou na qualidade:** o alerta sai assim que a regra falha, no fim da execução (cerca de 2 minutos depois do início), e chega ao canal do grupo em segundos. Nada é publicado.
@@ -413,7 +430,9 @@ Código em `src/monitoramento/finops.py`, que lê as métricas, os metadados dos
 - A tabela acima ainda não inclui streaming nem Gold. As quantidades medidas em 20/12/2026 são: Gold com 156 MiB processados e 4,6 MiB gravados por execução; streaming com cerca de 0,2 MiB gravados para 200 eventos e cerca de 7 jobs por micro-lote, cada consulta cobrada pelo mínimo de 10 MB. Detalhes em `evidencias/gold/` e `evidencias/streaming/`.
 
 ### Limite de armazenamento do sandbox
-No sandbox, o armazenamento tem limite de **10 GiB para toda a vida do projeto**, e apagar dados não devolve a cota ([documentação](https://cloud.google.com/bigquery/docs/sandbox)). Hoje há 2,46 GiB armazenados. Numa estimativa conservadora, que supõe que toda gravação conta, já foram usados cerca de 3,38 GiB. Cada execução completa da Silver grava cerca de 1,85 GiB, e a reingestão com 2025 vai gravar mais. Por isso, os testes de reprodutibilidade usam dry run, que não grava nada.
+No sandbox, o armazenamento tem limite de **10 GiB para toda a vida do projeto**, e apagar dados não devolve a cota ([documentação](https://cloud.google.com/bigquery/docs/sandbox)). Depois da reingestão de 20/12/2026 há 3,43 GiB armazenados. Numa estimativa conservadora, que supõe que toda gravação conta, já foram usados cerca de 4,35 GiB. Cada execução completa da Silver com 2023 e 2024 grava cerca de 1,85 GiB. Por isso, os testes de reprodutibilidade usam dry run, que não grava nada.
+
+**Por que a Silver não tem 2025.** Foi uma decisão do grupo, por receio de estourar esse limite. Com 2025, a tabela `alunos` passa de 3,87 para 6,09 milhões de linhas, e cada execução da Silver gravaria cerca de 2,9 GiB (estimativa proporcional ao número de linhas). A primeira levaria o uso a cerca de 7,3 GiB; uma segunda, para corrigir qualquer problema, passaria dos 10 GiB. Num projeto com faturamento, o caminho é rodar a Silver e o Gold de novo: a partição de `alunos` já aceita anos de 2023 a 2030. Essa execução com 2025 ainda não foi testada.
 
 ### Boas práticas aplicadas
 - `alunos`, a maior tabela, é particionada por ano e agrupada por `sigla_uf` e `id_municipio` na Silver.
@@ -444,7 +463,7 @@ O indicador é anual, e a fonte foi modificada poucas vezes em 2026. Por isso a 
 
 As camadas Silver e Gold servem de base para três usos. As análises abaixo mostram associações nos dados, não relações de causa e efeito.
 
-- **Predição (Fase 3).** Um modelo pode estimar a chance de um município atingir a meta do ano seguinte, com variáveis dos anos anteriores: taxa de alfabetização, distribuição dos alunos por nível de proficiência, participação na avaliação e rede de ensino. Para evitar vazamento de alvo, as variáveis só podem usar dados anteriores ao ano previsto, e a separação entre treino e teste deve ser por ano. A Silver tem hoje 2023 e 2024 (2025 depende da nova ingestão da Bronze), então o histórico ainda é curto para um modelo temporal robusto.
+- **Predição (Fase 3).** Um modelo pode estimar a chance de um município atingir a meta do ano seguinte, com variáveis dos anos anteriores: taxa de alfabetização, distribuição dos alunos por nível de proficiência, participação na avaliação e rede de ensino. Para evitar vazamento de alvo, as variáveis só podem usar dados anteriores ao ano previsto, e a separação entre treino e teste deve ser por ano. A Silver tem hoje 2023 e 2024 (2025 está só na Bronze, por causa do limite do sandbox), então o histórico ainda é curto para um modelo temporal robusto.
 - **Desigualdade educacional.** Comparar UFs, municípios e redes com agregações ponderadas pelo número de alunos (a média simples entre municípios não é o indicador nacional) e olhar a distribuição por nível de proficiência, não só a taxa de alfabetizados.
 - **Políticas públicas.** Identificar municípios distantes da trajetória da meta e acompanhar a evolução ano a ano, para apoiar a priorização de ações. O dado indica onde olhar, não explica por que o resultado está abaixo.
 
@@ -484,7 +503,7 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 ### Decisões de arquitetura
 - [x] Confirmar o acesso à fonte direto pelo BigQuery como decisão do grupo
 - [x] Decidir o projeto de nuvem definitivo e se o ambiente segue no sandbox ou passa a ter faturamento
-- [x] Definir o formato único da tabela de métricas de execução
+- [x] Definir o formato único da tabela de métricas de execução: todas as etapas gravam em `bronze.metricas_execucao`
 - [x] Fechar o esquema do Gold (contrato entre as camadas)
 - [x] Diagrama da arquitetura refletindo o que foi implementado
 
@@ -535,13 +554,13 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [x] README responde: em produção, quem descobre que o pipeline quebrou, e em quanto tempo?
 
 ### FinOps
-- [x] Tabela de estimativa (serviço, unidade, quantidade medida, preço unitário, custo mensal projetado): falta incluir streaming e Gold quando existirem
+- [x] Tabela de estimativa (serviço, unidade, quantidade medida, preço unitário, custo mensal projetado): falta incluir streaming e Gold, que já foram medidos
 - [x] Se o ambiente for sandbox, informar isso e projetar o custo do mesmo desenho em produção
 - [x] Boas práticas aplicadas e descritas (seleção de colunas, partição, formato colunar)
 
 ### Cloud, reprodutibilidade e repositório
 - [x] Bronze executada na nuvem com evidências
-- [ ] Demais etapas executadas na nuvem, com evidências: Silver, Qualidade, streaming e Gold feitos; falta a Silver com 2025
+- [x] Demais etapas executadas na nuvem, com evidências: Silver, Qualidade, streaming e Gold, com 2023 e 2024 (2025 ficou só na Bronze, ver [Limitações conhecidas](#limitações-conhecidas))
 - [x] Teste do passo a passo em um clone limpo (Silver em dry run e sem repetir a ingestão da Bronze, para poupar o limite do sandbox)
 - [ ] Orquestração com dependência, retentativa e agendamento (diferencial)
 - [ ] Infraestrutura como código (diferencial)
@@ -552,7 +571,7 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [x] Seção de tecnologias e decisões arquiteturais (batch vs streaming, data lake vs warehouse, custo vs performance)
 - [x] Seção de monitoramento e FinOps
 - [x] Seção de aplicação em IA (predição, desigualdade educacional, políticas públicas)
-- [ ] Limitações conhecidas consolidadas
+- [x] Limitações conhecidas consolidadas
 - [ ] Vídeo executivo de até 5 minutos, com link neste README
 
 ## Limitações conhecidas
@@ -562,7 +581,6 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - As colunas de rastreabilidade aumentam o tamanho da Bronze: a tabela `alunos` ocupa cerca de 621 MiB, contra 256 MiB na fonte.
 - A Bronze só confere a contagem de linhas entre fonte e destino. As validações de qualidade ficam na camada Silver.
 - A fonte tem valores nulos (por exemplo, colunas de proporção na tabela `uf`), que a Bronze preserva de propósito.
-- A Bronze atual é de 22/11/2026 e não tem os dados de 2025, publicados depois na fonte. Para a Silver incluir 2025, a ingestão precisa rodar de novo.
 - No sandbox, a Bronze expira em 21/01/2027 e a Silver em 18/02/2027.
 - A Silver é reconstruída inteira a cada execução, sem processamento incremental. No volume atual a construção processa cerca de 430 MiB.
 - Os limiares dos JOINs foram definidos com os dados de 20/12/2026 e devem ser revistos se a fonte mudar.
@@ -570,11 +588,10 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - O sandbox tem limite de 10 GiB de armazenamento para toda a vida do projeto, e apagar dados não devolve a cota. Cada execução completa da Silver grava cerca de 1,85 GiB.
 - Não há agendador no sandbox: o pipeline e a verificação de saúde rodam quando alguém executa os scripts. O alerta só chega ao grupo se `ALERTA_WEBHOOK_URL` estiver configurado.
 - A estimativa de FinOps usa os preços de 20/12/2026 e ainda não inclui streaming nem Gold.
-- O Gold atual usa a Silver de 2023 e 2024. A Bronze já tem 2025 (reingestão de 20/12/2026), mas a Silver ainda não foi reconstruída.
+- O Gold atual usa a Silver de 2023 e 2024. A Bronze já tem 2025 (reingestão de 20/12/2026), mas o grupo decidiu não reconstruir a Silver, por receio de estourar os 10 GiB do sandbox.
 - Os eventos do streaming são simulados: os valores são sorteados e não têm significado educacional.
 - A fila simulada aceita um produtor e um consumidor por vez, porque a sequência é calculada como o maior valor mais um.
 - Cada micro-lote usa um load job por tabela, e o limite é de 1.500 por tabela por dia. Por isso o intervalo padrão é de 20 segundos e o produtor aceita no máximo 500 mensagens por execução.
 - Um evento municipal simulado não recalcula a taxa da UF: ele não traz número de alunos, então não haveria peso.
 - As tabelas do streaming e do Gold também expiram 60 dias após a criação.
 - O painel identifica municípios pelo código IBGE, porque a Silver não tem o nome.
-- Esta lista será ampliada conforme as demais etapas forem implementadas.
