@@ -9,7 +9,7 @@ Pipeline de dados (batch + streaming) em nuvem, na Arquitetura Medalhão (Bronze
 - Gerferson André Silva Costa 
 - Giulliano Alves Souza Machado 
 
-> **Status em 20/12/2026:** ingestão batch, camada Bronze, camada Silver, qualidade de dados, monitoramento e FinOps implementados e executados no BigQuery. Streaming, camada Gold e painel local implementados e executados no BigQuery em 20/12/2026, sobre a Silver de 2023 e 2024. As demais etapas estão listadas como pendentes no [checklist](#checklist-de-pendências). Este README só descreve como implementado o que existe no repositório.
+> **Status em 20/12/2026:** ingestão batch, camada Bronze, camada Silver, qualidade de dados, monitoramento e FinOps implementados e executados no BigQuery. Streaming, camada Gold e painel local implementados e executados no BigQuery em 20/12/2026, sobre a Silver de 2023 e 2024. Também há validação cruzada, orquestração e infraestrutura como código. O que falta está listado como pendente no [checklist](#checklist-de-pendências). Este README só descreve como implementado o que existe no repositório.
 
 ## Sumário
 1. [Contexto do desafio](#contexto-do-desafio)
@@ -22,13 +22,15 @@ Pipeline de dados (batch + streaming) em nuvem, na Arquitetura Medalhão (Bronze
 8. [Streaming](#streaming)
 9. [Camada Gold](#camada-gold)
 10. [Painel local](#painel-local)
-11. [Monitoramento](#monitoramento)
-12. [FinOps](#finops)
-13. [Decisões arquiteturais](#decisões-arquiteturais)
-14. [Aplicação em IA](#aplicação-em-ia)
-15. [Como executar](#como-executar)
-16. [Checklist de pendências](#checklist-de-pendências)
-17. [Limitações conhecidas](#limitações-conhecidas)
+11. [Orquestração](#orquestração)
+12. [Infraestrutura como código](#infraestrutura-como-código)
+13. [Monitoramento](#monitoramento)
+14. [FinOps](#finops)
+15. [Decisões arquiteturais](#decisões-arquiteturais)
+16. [Aplicação em IA](#aplicação-em-ia)
+17. [Como executar](#como-executar)
+18. [Checklist de pendências](#checklist-de-pendências)
+19. [Limitações conhecidas](#limitações-conhecidas)
 
 ## Contexto do desafio
 
@@ -323,6 +325,22 @@ O peso amostral reproduz o indicador oficial, e a média simples erra em cerca d
 
 **Resultados de 2024:** na rede municipal, 2.788 municípios atingiram a meta, 2.444 não atingiram e 216 não têm meta. Entre as UFs, na rede pública, 11 atingiram, 13 não atingiram e o DF não tem resultado oficial dessa rede. No Brasil, a média ponderada da rede pública ficou em 59,19%, abaixo da meta de 59,9%. Para conferir: a taxa nacional de referência que a fonte publica nas metas é de 59,2% em 2024, igual ao resultado. Em 2023 a referência é 55,9%, e o Gold dá 57,46%. Duas causas possíveis, não confirmadas: a linha de base das metas de 2023 já diverge do indicador em 186 municípios (`evidencias/anomalias-fonte.md`), e 79 municípios com indicador da rede pública em 2023 não têm alunos no microdado.
 
+### Validação cruzada: microdado x indicador oficial
+`src/qualidade/validacao_cruzada.py` recalcula a taxa direto dos alunos (soma do `peso_aluno` dos alfabetizados dividida pela soma do `peso_aluno` de quem preencheu a prova) e compara com a taxa publicada. É diferente da ponderação acima, que parte das taxas municipais já publicadas. Só lê a Silver e termina com código 1 se a diferença média de algum recorte passar de 0,5 ponto.
+
+| Nível, ano, rede | Taxas comparadas | Diferença média (pp) | Iguais até 0,01 pp | Até 1 pp |
+|---|---|---|---|---|
+| UF, 2023, pública (5) | 23 de 24 | 0,030 | 82,6% | 100,0% |
+| UF, 2024, pública (5) | 25 de 25 | 0,008 | 84,0% | 100,0% |
+| Município, 2023, municipal (3) | 4.821 de 5.448 | 0,043 | 83,6% | 99,5% |
+| Município, 2024, municipal (3) | 5.448 de 5.448 | 0,019 | 71,2% | 99,7% |
+
+- **Os dois números convergem**, o que confirma o denominador (alunos avaliados), o peso, a tradução das redes e as chaves.
+- **Onde não convergem:** poucos municípios passam de 1 ponto (15 dos 5.448 da rede municipal em 2024), e metade deles tem até 44 alunos avaliados. O maior caso é o município 2305100 em 2023: 91,67% publicado e 55,61% no microdado.
+- **O que foi apurado:** nos oito municípios com as maiores diferenças, `alfabetizado` é coerente com o corte de 743 pontos em todos os alunos, e a taxa sem peso também não reproduz a publicada. A divergência está entre as duas tabelas da fonte, e a causa não pôde ser confirmada com os dados disponíveis.
+
+Tabela completa e as dez maiores diferenças: `evidencias/validacao-cruzada.md`.
+
 ### Evolução temporal
 `variacao_pp` é a diferença em pontos percentuais contra o ano anterior disponível, que fica explícito em `ano_anterior`. No primeiro ano da série, as três colunas são nulas.
 
@@ -359,6 +377,32 @@ O painel só lê, exceto pelos dois botões do streaming. Cada um mostra primeir
 **Modo demonstração, sem internet:** com acesso ao BigQuery, rode `python src/painel/exportar_retrato.py`, que salva um CSV por consulta em `dados/retrato/`. Depois, `scripts/painel.sh --demonstracao` (ou `streamlit run src/painel/app.py -- --demonstracao`) funciona sem rede e sem credencial. O retrato de 20/12/2026 está no repositório (3,1 MB), e os prints do painel com esses dados estão em `evidencias/painel/`.
 
 **Versão pública:** https://fase2-alfabetizacao.vercel.app. É um site estático (HTML, CSS e JavaScript, com gráficos em Vega-Lite) na pasta `site/`, com as mesmas quatro páginas do painel e os números do retrato. Não usa o Streamlit porque a Vercel corta conexões longas, e o Streamlit depende de uma conexão aberta com o servidor: depois de alguns minutos aparecia "Connection error". Os dados do site saem de `python src/painel/exportar_site.py`, que lê o retrato, usa as mesmas funções do painel (`painel/dados.py`) e grava JSON em `site/dados/` (cerca de 4 MiB, só agregados). Não há servidor nem credencial, então não há como gravar nada. O site é publicado a cada push no `main` do fork ligado à Vercel. Para atualizar os números, exporte um retrato novo, rode `exportar_site.py` e faça o commit de `dados/retrato/` e `site/dados/`. Para abrir localmente: `python -m http.server -d site` e http://localhost:8000. O guia de uso para o grupo está em [docs/GUIA_DO_PAINEL.md](docs/GUIA_DO_PAINEL.md).
+
+## Orquestração
+
+`src/orquestracao/pipeline.py` encadeia Bronze, Silver (com a qualidade), Gold e verificação de saúde, chamando o código de cada etapa.
+
+- **Dependência:** se uma etapa falha, as que dependem dela ficam `BLOQUEADA`. A verificação de saúde roda sempre, para acusar a falha.
+- **Só roda o que tem novidade:** a Bronze ingere apenas as tabelas que mudaram na fonte (pelos metadados, sem custo), a Silver roda se a Bronze for mais nova e o Gold, se a Silver for mais nova. `--forcar` ignora essa regra.
+- **Retentativa:** até 3 tentativas, com espera de 30 s que dobra a cada vez, só para erro passageiro (rede, erro 5xx, limite de requisições). Regra bloqueante, SQL inválido e falta de permissão ou de cota param na primeira, porque repetir não resolve. Numa retentativa da Bronze, a tabela que já entrou não é copiada de novo.
+- **Agendamento:** `--diario 06:00` mantém o processo no ar e executa todo dia nesse horário, de Brasília. Uma execução com falha não derruba o agendamento, mas o computador precisa ficar ligado.
+- **Falha:** cada tentativa grava sua métrica, o alerta sai pelo canal configurado e o processo termina com código diferente de zero.
+- **Padrão no sandbox:** só `gold` e `saude`. A Bronze e a Silver entram com `--etapas` ou `PIPELINE_ETAPAS`, porque gravam GiB de uma [cota que não volta](#limite-de-armazenamento-do-sandbox).
+- O streaming fica fora do encadeamento: o consumidor roda em paralelo, com intervalo próprio.
+
+O dry-run das quatro etapas rodou no projeto do grupo (`evidencias/orquestracao-plano.txt`). Dependência, retentativa e bloqueio são cobertos por testes automatizados. A execução que grava, disparada pelo orquestrador, ainda não foi feita no BigQuery: as execuções registradas nas evidências foram disparadas etapa por etapa.
+
+## Infraestrutura como código
+
+`src/infra/infra.py` declara os 4 datasets e as 5 tabelas de controle (métricas e streaming), com localização e esquema. As tabelas de dados nascem do SQL de cada etapa.
+
+- **Plano:** `python src/infra/infra.py` mostra a diferença entre o declarado e o que existe, sem alterar nada.
+- **Aplicação:** com `--aplicar`, cria o que falta e acrescenta colunas novas. Rodar de novo não muda nada.
+- **Proteção:** nunca apaga nem recria. O que exigiria recriar (localização, tipo de coluna) aparece como `CONFLITO`, e nada é aplicado.
+- **Estado:** é o próprio projeto, lido pelos metadados. Não há arquivo de estado, diferente do Terraform. Em troca, o script só conhece o que está declarado nele e não acusa recurso extra criado à mão.
+- **Por que não Terraform:** para 9 recursos, o cliente do BigQuery que o projeto já usa resolve sem instalar outra ferramenta, e os esquemas são os mesmos que o código usa para gravar, sem uma segunda cópia.
+
+No projeto do grupo, o plano mostra 0 diferenças (`evidencias/infraestrutura-plano.txt`). A criação do zero é coberta por teste automatizado, não por uma execução na nuvem.
 
 ## Monitoramento
 
@@ -410,7 +454,7 @@ O atraso dos dados é bem maior que o tempo de execução: a fonte mudou em 07/1
 - **Falha na Silver ou na qualidade:** o alerta sai assim que a regra falha, no fim da execução (cerca de 2 minutos depois do início), e chega ao canal do grupo em segundos. Nada é publicado.
 - **Falha em outra etapa, execução que não aconteceu ou fonte nova não ingerida:** a verificação de saúde, agendada de hora em hora, acusa em até 1 hora e envia o alerta para o mesmo canal.
 - **Quem recebe:** o canal do grupo configurado no webhook. O dono da etapa que falhou (Bronze, Silver ou Gold) faz a correção.
-- **Hoje, no sandbox:** não há agendador. A verificação e o pipeline rodam quando alguém executa os scripts, então a detecção depende disso. Em produção, o agendamento poderia ser feito com Cloud Scheduler e Cloud Run Jobs, ou com um orquestrador (diferencial ainda não implementado).
+- **Hoje, no sandbox:** não há serviço de agendamento na nuvem. O [orquestrador](#orquestração) agenda a execução diária, mas depende de um computador ligado. Em produção, ele poderia rodar em Cloud Run Jobs, disparado pelo Cloud Scheduler.
 
 ## FinOps
 
@@ -419,15 +463,17 @@ Código em `src/monitoramento/finops.py`, que lê as métricas, os metadados dos
 ### Quantidades medidas e custo projetado
 | Serviço | Unidade | Quantidade medida | Preço unitário | Custo mensal projetado (execução diária) |
 |---|---|---|---|---|
-| Consulta sob demanda | TiB processado | 2,34 GiB faturados por execução completa, mais 7,0 GiB por mês da verificação de saúde de hora em hora | US$ 6,25 (1 TiB grátis por mês) | US$ 0,00 com a faixa gratuita (77,2 GiB por mês); US$ 0,47 sem ela |
-| Armazenamento lógico ativo | GiB por mês | Bronze 0,613 GiB, que cresce 0,613 GiB a cada ingestão; Silver 1,848 GiB, com o staging | US$ 0,0230 (10 GiB grátis por mês) | US$ 4,90 no 12º mês (223,2 GiB) |
-| Carga em lote | - | métricas e resultados de qualidade | sem custo | US$ 0,00 |
+| Consulta: Bronze, Silver, qualidade e Gold | TiB processado | 2,74 GiB faturados por execução completa (Gold: 0,25 GiB), mais 7,0 GiB por mês da verificação de saúde de hora em hora | US$ 6,25 (1 TiB grátis por mês) | US$ 0,00 com a faixa gratuita (89,2 GiB por mês); US$ 0,54 sem ela |
+| Consulta: streaming, 1 micro-lote por hora | TiB processado | 50 MiB faturados por micro-lote (4 consultas) | US$ 6,25 | US$ 0,00 com a faixa gratuita (0,03 TiB por mês); US$ 0,21 sem ela |
+| Consulta: streaming contínuo, 1 micro-lote por minuto | TiB processado | os mesmos 50 MiB, 43.200 vezes por mês | US$ 6,25 | US$ 7,17 somado ao batch, já com a faixa gratuita (2,15 TiB por mês); US$ 12,87 sozinho, sem ela |
+| Armazenamento lógico ativo | GiB por mês | Bronze 1,578 GiB, que cresce 0,964 GiB a cada ingestão; Silver 1,848 GiB, com o staging; Gold 0,005 GiB; streaming 770 bytes por evento | US$ 0,0230 (10 GiB grátis por mês) | US$ 7,83 no 12º mês (350,6 GiB) |
+| Carga em lote | - | métricas, resultados de qualidade e eventos do streaming | sem custo | US$ 0,00 |
 | Cópia de tabela (publicação da Silver) | - | 0 bytes processados | - | US$ 0,00 |
 
 - O ambiente é o **sandbox** do BigQuery, sem faturamento: o custo real até aqui foi zero. A tabela acima projeta o mesmo desenho num projeto com faturamento.
-- O processamento é pequeno. O que cresce é o armazenamento da Bronze, porque cada ingestão acrescenta uma cópia inteira da fonte. Como o indicador é anual e a fonte muda poucas vezes por ano, ingerir só quando a fonte mudar mantém o armazenamento perto de 9,8 GiB em 12 meses, dentro da faixa gratuita. A verificação de saúde já detecta a mudança pelos metadados da fonte.
+- **No batch**, o processamento é pequeno. O que cresce é o armazenamento da Bronze, porque cada ingestão acrescenta uma cópia inteira da fonte. Como o indicador é anual e a fonte muda poucas vezes por ano, ingerir só quando a fonte mudar mantém o armazenamento em até 15 GiB em 12 meses (US$ 0,12 por mês, supondo uma mudança por mês). O orquestrador já faz isso, pelos metadados da fonte.
 - As 60 regras de qualidade faturam 1.561 MiB para 918 MiB processados, por causa do mínimo de 10 MB por consulta e por tabela. Juntar regras da mesma tabela em menos consultas reduziria isso.
-- A tabela acima ainda não inclui streaming nem Gold. As quantidades medidas em 20/12/2026 são: Gold com 156 MiB processados e 4,6 MiB gravados por execução; streaming com cerca de 0,2 MiB gravados para 200 eventos e cerca de 7 jobs por micro-lote, cada consulta cobrada pelo mínimo de 10 MB. Detalhes em `evidencias/gold/` e `evidencias/streaming/`.
+- **No streaming**, o custo depende do número de micro-lotes, não do número de eventos: cada consulta lê poucos KiB e paga o mínimo de 10 MB por tabela. Em cadência contínua, ele custaria mais que todo o processamento do batch. Lotes maiores e menos frequentes resolvem quando a latência permite; para latência baixa, o caminho é o Pub/Sub, que dispensa as consultas de fila e ponteiro.
 
 ### Limite de armazenamento do sandbox
 No sandbox, o armazenamento tem limite de **10 GiB para toda a vida do projeto**, e apagar dados não devolve a cota ([documentação](https://cloud.google.com/bigquery/docs/sandbox)). Depois da reingestão de 20/12/2026 há 3,43 GiB armazenados. Numa estimativa conservadora, que supõe que toda gravação conta, já foram usados cerca de 4,35 GiB. Cada execução completa da Silver com 2023 e 2024 grava cerca de 1,85 GiB. Por isso, os testes de reprodutibilidade usam dry run, que não grava nada.
@@ -475,7 +521,7 @@ Pré-requisitos: Python 3.13 (versão testada), [Google Cloud CLI](https://cloud
 2. Instalar as dependências: `pip install -r requirements.txt`.
 3. Copiar `.env.example` para `.env` e preencher `GCP_PROJECT_ID`, `BQ_LOCATION`, `BRONZE_DATASET` e `SILVER_DATASET`. As variáveis do streaming, do Gold e do painel já vêm com valores padrão. `ALERTA_WEBHOOK_URL` é opcional: com ele, os alertas vão para o canal do grupo.
 4. Autenticar: `gcloud auth application-default login`.
-5. Criar o dataset `bronze` no BigQuery, na mesma localização da fonte (US).
+5. Criar os datasets e as tabelas de controle: `python src/infra/infra.py` mostra o plano; com `--aplicar`, cria o que falta. No projeto do grupo, eles já existem.
 6. Rodar: `python src/ingestao/ingestao_bronze.py` (todas as tabelas) ou, por exemplo, `python src/ingestao/ingestao_bronze.py uf dicionario` (só algumas).
 7. (Opcional) Explorar a fonte: `python src/exploracao/explorar_fonte.py --dry-run` estima os bytes sem executar; sem o `--dry-run`, executa e gera `evidencias/exploracao-fonte.md`.
 8. Rodar a Silver: `python src/silver/silver.py`. O script cria o dataset `silver` se ele não existir, constrói o staging, valida e publica. Para só conferir o SQL e estimar os bytes, sem gravar nada: `python src/silver/silver.py --dry-run`.
@@ -487,10 +533,12 @@ Pré-requisitos: Python 3.13 (versão testada), [Google Cloud CLI](https://cloud
 14. Demonstrar o streaming: `scripts/demo_streaming.sh` (dry-run, confirmação, produção, consumo e resumo). Ou, separadamente, `python src/streaming/produtor.py` e `python src/streaming/consumidor.py`, os dois com `--dry-run` e `--help`.
 15. Gerar as evidências do streaming e do Gold: `python src/monitoramento/evidencias_streaming_gold.py`.
 16. Exportar o retrato e abrir o painel: `python src/painel/exportar_retrato.py` e `scripts/painel.sh`.
-17. Rodar os testes: `python -m pytest`. Não precisa de credencial nem de `.env`.
+17. Validar a taxa contra o microdado: `python src/qualidade/validacao_cruzada.py` (com `--dry-run`, só estima os bytes).
+18. Rodar tudo encadeado, no lugar dos passos 6, 8, 11 e 13: `python src/orquestracao/pipeline.py --dry-run` mostra o plano; sem o `--dry-run`, executa. Opções em [Orquestração](#orquestração).
+19. Rodar os testes: `python -m pytest`. Não precisa de credencial nem de `.env`.
 
 ### Testes automatizados
-Os testes em `tests/` não acessam a nuvem. O cliente do BigQuery é trocado por um DuckDB em memória, e o SQL de produção é traduzido pelo sqlglot e executado de verdade. Cobrem cada motivo de rejeição, deduplicação, latência, queda no meio do lote, idempotência, média ponderada conferida à mão, "sem meta", trajetória da meta, não vazamento do dataset da Fase 3, painel e formato do alerta. Eles não substituem a execução no BigQuery: diferenças entre os dois bancos só aparecem lá, e o `--dry-run` é a primeira conferência.
+Os testes em `tests/` não acessam a nuvem. O cliente do BigQuery é trocado por um DuckDB em memória, e o SQL de produção é traduzido pelo sqlglot e executado de verdade. Cobrem cada motivo de rejeição, deduplicação, latência, queda no meio do lote, idempotência, média ponderada conferida à mão, "sem meta", trajetória da meta, não vazamento do dataset da Fase 3, painel, formato do alerta, validação cruzada conferida à mão, dependência e retentativa da orquestração e plano da infraestrutura. Eles não substituem a execução no BigQuery: diferenças entre os dois bancos só aparecem lá, e o `--dry-run` é a primeira conferência.
 
 No sandbox, cada execução completa da Silver grava cerca de 1,85 GiB do limite vitalício de 10 GiB (ver [FinOps](#finops)). Para conferir sem gravar, use o `--dry-run`.
 
@@ -545,7 +593,7 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [x] Agregações ponderadas por alunos (média simples entre municípios não é o indicador nacional)
 - [x] Evolução temporal do indicador
 - [x] Dataset para a Fase 3, sem vazamento de alvo
-- [ ] Validação cruzada: recalcular a taxa a partir de `alunos` (peso amostral, denominador = alunos avaliados) e comparar com o indicador oficial (diferencial)
+- [x] Validação cruzada: recalcular a taxa a partir de `alunos` (peso amostral, denominador = alunos avaliados) e comparar com o indicador oficial (diferencial)
 
 ### Monitoramento
 - [x] Métricas persistidas de todas as etapas (duração, linhas de entrada e saída, status)
@@ -554,7 +602,7 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [x] README responde: em produção, quem descobre que o pipeline quebrou, e em quanto tempo?
 
 ### FinOps
-- [x] Tabela de estimativa (serviço, unidade, quantidade medida, preço unitário, custo mensal projetado): falta incluir streaming e Gold, que já foram medidos
+- [x] Tabela de estimativa (serviço, unidade, quantidade medida, preço unitário, custo mensal projetado), incluindo streaming e Gold
 - [x] Se o ambiente for sandbox, informar isso e projetar o custo do mesmo desenho em produção
 - [x] Boas práticas aplicadas e descritas (seleção de colunas, partição, formato colunar)
 
@@ -562,8 +610,8 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - [x] Bronze executada na nuvem com evidências
 - [x] Demais etapas executadas na nuvem, com evidências: Silver, Qualidade, streaming e Gold, com 2023 e 2024 (2025 ficou só na Bronze, ver [Limitações conhecidas](#limitações-conhecidas))
 - [x] Teste do passo a passo em um clone limpo (Silver em dry run e sem repetir a ingestão da Bronze, para poupar o limite do sandbox)
-- [ ] Orquestração com dependência, retentativa e agendamento (diferencial)
-- [ ] Infraestrutura como código (diferencial)
+- [x] Orquestração com dependência, retentativa e agendamento (diferencial)
+- [x] Infraestrutura como código (diferencial)
 - [x] Testes automatizados das funções de transformação (diferencial)
 - [x] Investigação documentada de uma anomalia nos dados (diferencial): `evidencias/anomalias-fonte.md`
 
@@ -584,10 +632,10 @@ Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens mar
 - No sandbox, a Bronze expira em 21/01/2027 e a Silver em 18/02/2027.
 - A Silver é reconstruída inteira a cada execução, sem processamento incremental. No volume atual a construção processa cerca de 430 MiB.
 - Os limiares dos JOINs foram definidos com os dados de 20/12/2026 e devem ser revistos se a fonte mudar.
-- A validação cruzada do microdado contra o indicador oficial (diferencial) ainda não foi feita.
+- Na validação cruzada, alguns municípios pequenos têm taxa publicada bem diferente da recalculada no microdado, sem causa confirmada. Em 2023, 627 taxas da rede municipal não têm aluno avaliado no microdado para comparar.
 - O sandbox tem limite de 10 GiB de armazenamento para toda a vida do projeto, e apagar dados não devolve a cota. Cada execução completa da Silver grava cerca de 1,85 GiB.
-- Não há agendador no sandbox: o pipeline e a verificação de saúde rodam quando alguém executa os scripts. O alerta só chega ao grupo se `ALERTA_WEBHOOK_URL` estiver configurado.
-- A estimativa de FinOps usa os preços de 20/12/2026 e ainda não inclui streaming nem Gold.
+- O agendamento do orquestrador depende de um computador ligado, porque o sandbox não tem serviço para isso. A execução que grava, disparada por ele, ainda não foi feita na nuvem. O alerta só chega ao grupo se `ALERTA_WEBHOOK_URL` estiver configurado.
+- A estimativa de FinOps usa os preços de 20/12/2026. O custo do streaming vem de 8 micro-lotes pequenos.
 - O Gold atual usa a Silver de 2023 e 2024. A Bronze já tem 2025 (reingestão de 20/12/2026), mas o grupo decidiu não reconstruir a Silver, por receio de estourar os 10 GiB do sandbox.
 - Os eventos do streaming são simulados: os valores são sorteados e não têm significado educacional.
 - A fila simulada aceita um produtor e um consumidor por vez, porque a sequência é calculada como o maior valor mais um.

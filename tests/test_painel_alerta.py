@@ -190,7 +190,8 @@ def test_evidencias_sem_o_nome_do_projeto(retrato, tmp_path, monkeypatch):
 @pytest.mark.parametrize("script", ["gold/gold.py", "streaming/produtor.py", "streaming/consumidor.py",
                                     "painel/exportar_retrato.py", "painel/exportar_site.py",
                                     "monitoramento/evidencias_streaming_gold.py",
-                                    "monitoramento/saude.py"])
+                                    "monitoramento/saude.py", "orquestracao/pipeline.py",
+                                    "infra/infra.py", "qualidade/validacao_cruzada.py"])
 def test_scripts_importam_como_no_terminal(script):
     """O terminal põe a pasta do script em sys.path[0]; os outros testes importam pelo pacote."""
     import subprocess
