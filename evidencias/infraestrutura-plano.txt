@@ -1,0 +1,5 @@
+Plano no projeto do grupo, 20/12/2026 (só leitura)
+
+$ python src/infra/infra.py
+Plano: 4 datasets e 5 tabelas declarados, 0 diferença(s).
+código de saída: 0

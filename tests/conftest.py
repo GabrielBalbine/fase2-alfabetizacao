@@ -97,7 +97,8 @@ def carregar_silver(con):
         CREATE TABLE {s}.indicador_municipio (ano BIGINT, id_municipio VARCHAR, sigla_uf VARCHAR, {medidas});
         CREATE TABLE {s}.indicador_uf (ano BIGINT, sigla_uf VARCHAR, {medidas});
         CREATE TABLE {s}.alunos (ano BIGINT, id_municipio VARCHAR, sigla_uf VARCHAR, serie VARCHAR,
-                                 rede VARCHAR, preenchimento_caderno VARCHAR, peso_aluno DOUBLE);
+                                 rede VARCHAR, preenchimento_caderno VARCHAR, peso_aluno DOUBLE,
+                                 alfabetizado VARCHAR);
         CREATE TABLE {s}.meta_municipio (ano_referencia BIGINT, id_municipio VARCHAR, sigla_uf VARCHAR, {meta});
         CREATE TABLE {s}.meta_uf (ano_referencia BIGINT, sigla_uf VARCHAR, {meta});
         CREATE TABLE {s}.meta_brasil (ano_referencia BIGINT, {meta})""")
@@ -116,10 +117,11 @@ def carregar_silver(con):
                                 (2025, "SP", "3", 70)]:
         con.execute(f"INSERT INTO {s}.indicador_uf VALUES "
                     f"({ano}, '{uf}', '2', '{rede}', 'r', {taxa}, 750, {nulos} 'oficial')")
-    alunos = ([("3500001", "SP", "3", "1", 1.0)] * 3 + [("3500002", "SP", "3", "1", 9.0)]
-              + [("3500002", "SP", "3", "0", None)] * 5 + [("3500001", "SP", "2", "1", 1.0)] * 2)
+    alunos = ([("3500001", "SP", "3", "1", 1.0, "1")] * 2 + [("3500001", "SP", "3", "1", 1.0, "0")]
+              + [("3500002", "SP", "3", "1", 9.0, "1")] + [("3500002", "SP", "3", "0", None, "0")] * 5
+              + [("3500001", "SP", "2", "1", 1.0, "1")] * 2)
     for ano in (2023, 2024, 2025):
-        con.executemany(f"INSERT INTO {s}.alunos VALUES ({ano}, ?, ?, '2', ?, ?, ?)", alunos)
+        con.executemany(f"INSERT INTO {s}.alunos VALUES ({ano}, ?, ?, '2', ?, ?, ?, ?)", alunos)
     # Duas trajetórias trazem a meta de 2025; a de 2024 é a mais recente entre as anteriores a 2025
     for ref, mun, ano_meta, meta_valor in [
             (2023, "3500001", 2024, 80), (2023, "3500001", 2025, 82), (2024, "3500001", 2024, 99),

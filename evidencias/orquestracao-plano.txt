@@ -1,0 +1,28 @@
+Dry-run no projeto do grupo, 20/12/2026 (nada foi gravado)
+
+$ python src/orquestracao/pipeline.py --dry-run --etapas bronze silver gold saude
+
+bronze: em dia, não rodaria
+
+silver: RODARIA (bronze mais nova)
+[alunos] SQL válido | estimativa: 1,096.8 MiB
+[indicador_municipio] SQL válido | estimativa: 7.5 MiB
+[indicador_uf] SQL válido | estimativa: 0.1 MiB
+[meta_municipio] SQL válido | estimativa: 3.1 MiB
+[meta_uf] SQL válido | estimativa: 0.0 MiB
+[meta_brasil] SQL válido | estimativa: 0.0 MiB
+Total estimado da construção: 1,107.5 MiB (nada foi gravado)
+
+gold: RODARIA (depois de silver)
+[indicador_municipio] SQL válido | leitura de até 137.9 MiB
+[indicador_uf] SQL válido | leitura de até 137.1 MiB
+[meta_vs_resultado] SQL válido | leitura de até 139.9 MiB
+[dataset_fase3] SQL válido | leitura de até 141.5 MiB
+[vw_indicadores] SQL válido | leitura de até 137.3 MiB
+[vw_meta_vs_resultado] SQL válido | leitura de até 139.9 MiB
+Gravação estimada: menos de 21 MiB (nada foi gravado)
+
+saude: RODARIA (roda sempre)
+
+Nada foi gravado.
+código de saída: 0
