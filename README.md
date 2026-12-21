@@ -482,11 +482,11 @@ No sandbox, cada execução completa da Silver grava cerca de 1,85 GiB do limite
 Marque `[x]` quando o item estiver pronto **e** descrito neste README. Itens marcados como (diferencial) não são obrigatórios, mas elevam a entrega.
 
 ### Decisões de arquitetura
-- [ ] Confirmar o acesso à fonte direto pelo BigQuery como decisão do grupo
-- [ ] Decidir o projeto de nuvem definitivo e se o ambiente segue no sandbox ou passa a ter faturamento
-- [ ] Definir o formato único da tabela de métricas de execução
-- [ ] Fechar o esquema do Gold (contrato entre as camadas): proposta implementada, falta o grupo confirmar
-- [ ] Diagrama da arquitetura refletindo o que foi implementado
+- [x] Confirmar o acesso à fonte direto pelo BigQuery como decisão do grupo
+- [x] Decidir o projeto de nuvem definitivo e se o ambiente segue no sandbox ou passa a ter faturamento
+- [x] Definir o formato único da tabela de métricas de execução
+- [x] Fechar o esquema do Gold (contrato entre as camadas)
+- [x] Diagrama da arquitetura refletindo o que foi implementado
 
 ### Ingestão batch e Bronze
 - [x] Ingestão batch das 6 tabelas e do dicionário
